@@ -30,7 +30,18 @@ Modelle listen: `GET /v1/models`, Stimmen: `GET /v1/audio/voices?model=<model>`.
 
 ## Fallstricke
 
+- **Nach jedem `models install`:** `chown -R 10001:10001 models backends` und `docker compose restart`. LocalAI gibt /backends an uid 10001 ab, die installierten Dateien gehören aber root → sonst `Backend not found` (500) beim ersten Request. Der Restart ist zusätzlich nötig, damit das neue Modell in `/v1/models` auftaucht.
+- Das CLI im Container liegt unter **`/local-ai`**, nicht im PATH (`docker exec localai /local-ai models list`).
 - Der `-core`-Tag hat keine Python-Deps → Backends wie `coqui` fehlen. Immer den vollen Tag nehmen.
-- Windows-PC: Docker Desktop braucht WSL2 + `nvidia-container-toolkit` in der WSL-Distro, sonst kein GPU-Zugriff.
-- Ohne Watchdog bleibt das Modell im VRAM liegen (stört Gaming) → `LOCALAI_WATCHDOG_IDLE` ist gesetzt.
+- Windows-PC: Docker Desktop braucht WSL2 + `nvidia-container-toolkit` in der WSL-Distro, sonst kein GPU-Zugriff. (AMD-Karte: kein Passthrough in WSL2, dann nur Vulkan-Binary nativ.)
+- Ohne Watchdog bleibt das Modell im VRAM/RAM liegen → `LOCALAI_WATCHDOG_IDLE` ist gesetzt.
 - Kein Auto-Update: Image-Tag ist auf `v5.3.0` gepinnt.
+- RAM: 4 GB (alter Host) reichte für `qwen3-tts-cpp-0.6b` nicht — OOM genau am Ende der Synthese. Aktuell 10 GB.
+
+## Messwerte (LXC115 auf minisforum6900hx, 8 Threads, CPU-only)
+
+| Modell | RTF (Synthese/Audio) | 20-Min-Artikel |
+|---|---|---|
+| vits-piper de_DE-thorsten | 0,13 (8× schneller) | ~2,5 min |
+| qwen3-tts-cpp-0.6b-base-q4 | ~0,98 (≈ Echtzeit) | ~20 min |
+| qwen3-tts-cpp-1.7b-base-q4 | ~1,21 | ~24 min |
