@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TTS-Vergleich · LocalAI</title>
+<style>
+  :root { --bg:#0f1115; --card:#181c23; --fg:#e6e6e6; --muted:#8b93a1; --accent:#5b9dff; --err:#ff6b6b; --ok:#43c97a; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:16px; background:var(--bg); color:var(--fg);
+         font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+  h1 { font-size:18px; margin:0 0 4px; }
+  p.sub { color:var(--muted); margin:0 0 16px; font-size:13px; }
+  .card { background:var(--card); border:1px solid #252b36; border-radius:10px; padding:12px; margin-bottom:12px; }
+  label { display:block; font-size:12px; color:var(--muted); margin-bottom:4px; }
+  input, select, textarea, button { font:inherit; color:var(--fg); background:#0d1014; border:1px solid #2a313d;
+         border-radius:7px; padding:8px; }
+  input:focus, select:focus, textarea:focus { outline:1px solid var(--accent); }
+  textarea { width:100%; min-height:96px; resize:vertical; }
+  button { background:#22304a; border-color:#2f4870; cursor:pointer; }
+  button:hover { background:#2b3d5e; }
+  button:disabled { opacity:.5; cursor:default; }
+  button.primary { background:#2d5ba8; border-color:#3d70c4; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:flex-end; }
+  .row > div { flex:1 1 180px; }
+  .row > div.narrow { flex:0 0 110px; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid #252b36; vertical-align:top; font-size:13px; }
+  th { color:var(--muted); font-weight:500; font-size:12px; }
+  td audio { width:230px; max-width:100%; height:34px; }
+  .num { font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .warn { color:#ffb84d; font-size:13px; }
+  .err { color:var(--err); font-size:12px; word-break:break-word; }
+  .ok { color:var(--ok); }
+  .muted { color:var(--muted); }
+  .toolbar { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  @media (max-width:720px){ .grid2 { grid-template-columns:1fr; } th:nth-child(2), td:nth-child(2){ display:none; } }
+  details summary { cursor:pointer; color:var(--muted); font-size:13px; }
+  code { font-size:12px; color:#9ecbff; }
+</style>
+</head>
+<body>
+<h1>TTS-Vergleich</h1>
+<p class="sub">Alles lokal gegen LocalAI (<code>/v1/audio/speech</code>). Text einmal eingeben, Zeilen anlegen, generieren, anhören.</p>
+
+<div id="mixedWarn" class="card warn" style="display:none"></div>
+
+<div class="card">
+  <details>
+    <summary>Verbindung &amp; Einstellungen</summary>
+    <div class="grid2" style="margin-top:8px">
+      <div><label>API-Basis</label><input id="apiBase" placeholder="http://192.168.2.10:8081"></div>
+      <div><label>API-Key (nur localStorage)</label><input id="apiKey" type="password" placeholder="LOCALAI_API_KEY"></div>
+    </div>
+    <div class="toolbar">
+      <button id="saveCfg">Speichern</button>
+      <button id="loadModels">Modelle laden</button>
+      <span id="cfgStatus" class="muted"></span>
+    </div>
+  </details>
+</div>
+
+<div class="card">
+  <label>Text</label>
+  <textarea id="text"></textarea>
+  <div class="toolbar">
+    <button id="genAll" class="primary">Alle markierten generieren</button>
+    <button id="addRow">Zeile hinzufügen</button>
+    <span id="pool" class="muted"></span>
+  </div>
+</div>
+
+<div class="card">
+  <table>
+    <thead>
+      <tr><th style="width:26px"></th><th>Modell</th><th>Stimme</th><th>Sprache</th><th></th><th>Ergebnis</th></tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+</div>
+
+<script>
+const LS = {
+  base: 'tts_base', key: 'tts_key', text: 'tts_text', rows: 'tts_rows'
+};
+const DEFAULT_TEXT = "Kaffee ist ein Getränk aus gerösteten Kaffeebohnen. Der Anbau erfolgt in über 50 Ländern, hauptsächlich in den Tropen. Im Jahr 1999 wurden weltweit etwa 7 Millionen Tonnen geerntet, Brasilien lag mit rund 2,5 Millionen Tonnen vorn.";
+const DEFAULT_ROWS = [
+  { model:'qwen3-tts-cpp-1.7b-voicedesign-q4', mode:'instructions', value:'männlich, tief, warm, ruhig, langsam, eindringlicher Erzähler', lang:'de', on:true },
+  { model:'qwen3-tts-cpp-1.7b-customvoice-q4', mode:'voice', value:'ryan', lang:'de', on:true },
+  { model:'qwen3-tts-cpp-1.7b-customvoice-q4', mode:'voice', value:'dylan', lang:'de', on:false },
+  { model:'qwen3-tts-cpp-1.7b-base-q4', mode:'none', value:'', lang:'de', on:false },
+  { model:'qwen3-tts-cpp-0.6b-base-q4', mode:'none', value:'', lang:'de', on:false },
+  { model:'vits-piper-de_DE-thorsten-sherpa', mode:'none', value:'', lang:'de', on:false },
+];
+let models = [];
+let rows = JSON.parse(localStorage.getItem(LS.rows) || 'null') || DEFAULT_ROWS.map(r => ({...r}));
+
+const $ = id => document.getElementById(id);
+$('apiBase').value = localStorage.getItem(LS.base) || 'http://192.168.2.10:8081';
+$('apiKey').value = localStorage.getItem(LS.key) || '';
+$('text').value = localStorage.getItem(LS.text) || DEFAULT_TEXT;
+
+if (location.protocol === 'https:' && ($('apiBase').value || '').startsWith('http://')) {
+  const w = $('mixedWarn');
+  w.style.display = 'block';
+  w.innerHTML = 'Diese Seite läuft über <b>https</b>, die API-Basis ist <b>http</b> — Browser blockieren das (Mixed Content). ' +
+                'Entweder die Seite lokal über http öffnen oder LocalAI über HTTPS erreichbar machen.';
+}
+
+function saveCfg() {
+  localStorage.setItem(LS.base, $('apiBase').value.trim().replace(/\/$/, ''));
+  localStorage.setItem(LS.key, $('apiKey').value.trim());
+  $('cfgStatus').textContent = 'gespeichert';
+  loadModels();
+}
+
+async function api(path, opts = {}) {
+  const base = ($('apiBase').value.trim().replace(/\/$/, ''));
+  const headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
+  const k = $('apiKey').value.trim();
+  if (k) headers['Authorization'] = 'Bearer ' + k;
+  const res = await fetch(base + path, Object.assign({ headers }, opts));
+  if (!res.ok) {
+    let msg = res.status + '';
+    try { const j = await res.json(); msg += ' ' + (j.error?.message || JSON.stringify(j).slice(0, 200)); } catch (e) {}
+    throw new Error(msg);
+  }
+  return res;
+}
+
+async function loadModels() {
+  try {
+    const res = await api('/v1/models');
+    const j = await res.json();
+    models = (j.data || []).map(m => m.id);
+    $('cfgStatus').textContent = models.length + ' Modelle geladen';
+    renderRows();
+  } catch (e) {
+    $('cfgStatus').innerHTML = '<span class="err">Modelle: ' + e.message + '</span>';
+  }
+}
+
+function renderRows() {
+  const tb = $('rows');
+  tb.innerHTML = '';
+  rows.forEach((r, i) => {
+    const tr = document.createElement('tr');
+    const modelOpts = (models.length ? models : [...new Set([r.model, ...DEFAULT_ROWS.map(x=>x.model)])])
+      .map(m => `<option ${m === r.model ? 'selected' : ''}>${m}</option>`).join('');
+    tr.innerHTML = `
+      <td><input type="checkbox" ${r.on ? 'checked' : ''} data-k="on" data-i="${i}"></td>
+      <td><select data-k="model" data-i="${i}">${modelOpts}</select></td>
+      <td>
+        <div class="row">
+          <div class="narrow"><select data-k="mode" data-i="${i}">
+            <option value="none" ${r.mode==='none'?'selected':''}>—</option>
+            <option value="voice" ${r.mode==='voice'?'selected':''}>voice</option>
+            <option value="instructions" ${r.mode==='instructions'?'selected':''}>instr.</option>
+          </select></div>
+          <div><input data-k="value" data-i="${i}" value="${(r.value||'').replace(/"/g,'&quot;')}" placeholder="ryan / Beschreibung"></div>
+        </div>
+      </td>
+      <td style="width:70px"><input data-k="lang" data-i="${i}" value="${r.lang||'de'}" style="width:56px"></td>
+      <td><button data-k="gen" data-i="${i}">▶</button></td>
+      <td data-out="${i}"><span class="muted">—</span></td>`;
+    tb.appendChild(tr);
+  });
+  bind();
+}
+
+function bind() {
+  document.querySelectorAll('#rows [data-k]').forEach(el => {
+    const i = +el.dataset.i, k = el.dataset.k;
+    if (k === 'gen') { el.onclick = () => generate(i); return; }
+    el.onchange = el.oninput = () => {
+      rows[i][k] = (k === 'on') ? el.checked : el.value;
+      localStorage.setItem(LS.rows, JSON.stringify(rows));
+    };
+  });
+}
+
+function setOut(i, html) { document.querySelector(`[data-out="${i}"]`).innerHTML = html; }
+
+async function generate(i) {
+  const r = rows[i];
+  const text = $('text').value;
+  localStorage.setItem(LS.text, text);
+  const payload = { model: r.model, input: text, response_format: 'mp3' };
+  if (r.mode === 'voice' && r.value) payload.voice = r.value.trim();
+  if (r.mode === 'instructions' && r.value) payload.instructions = r.value.trim();
+  if (r.lang) payload.language = r.lang.trim();
+  setOut(i, '<span class="muted">generiere…</span>');
+  const t0 = performance.now();
+  try {
+    const res = await api('/v1/audio/speech', { method: 'POST', body: JSON.stringify(payload) });
+    const blob = await res.blob();
+    const synth = (performance.now() - t0) / 1000;
+    const url = URL.createObjectURL(blob);
+    const dur = await new Promise(res2 => {
+      const a = new Audio();
+      a.preload = 'metadata';
+      a.src = url;
+      a.onloadedmetadata = () => res2(a.duration || 0);
+      a.onerror = () => res2(0);
+      setTimeout(() => res2(0), 4000);
+    });
+    const rtf = dur ? (synth / dur).toFixed(2) : '?';
+    const name = (r.model + (r.value ? '_' + r.value.replace(/\W+/g, '-').slice(0, 24) : '') + '.mp3').replace(/[^\w.@-]/g, '_');
+    setOut(i, `
+      <div class="num">synth ${synth.toFixed(1)} s · audio ${dur.toFixed(1)} s · RTF <b>${rtf}</b></div>
+      <audio controls src="${url}"></audio>
+      <a href="${url}" download="${name}"><button>Download</button></a>`);
+  } catch (e) {
+    setOut(i, '<span class="err">' + e.message + '</span>');
+  }
+}
+
+async function generateAll() {
+  $('genAll').disabled = true;
+  for (let i = 0; i < rows.length; i++) {
+    if (rows[i].on) await generate(i);
+  }
+  $('genAll').disabled = false;
+}
+
+$('saveCfg').onclick = saveCfg;
+$('loadModels').onclick = loadModels;
+$('genAll').onclick = generateAll;
+$('addRow').onclick = () => { rows.push({ model: models[0] || 'qwen3-tts-cpp-1.7b-voicedesign-q4', mode: 'none', value: '', lang: 'de', on: true }); localStorage.setItem(LS.rows, JSON.stringify(rows)); renderRows(); };
+$('text').oninput = () => localStorage.setItem(LS.text, $('text').value);
+
+renderRows();
+loadModels();
+</script>
+</body>
+</html>
