@@ -1,0 +1,28 @@
+services:
+  localai:
+    image: localai/localai:v5.3.0-gpu-nvidia-cuda-12
+    container_name: localai
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      LOCALAI_API_KEY: ${LOCALAI_API_KEY:?set LOCALAI_API_KEY in .env}
+      # Modelle nach 10 min Idle aus dem VRAM werfen (wichtig auf dem Gaming-PC)
+      LOCALAI_WATCHDOG_IDLE: "true"
+      LOCALAI_WATCHDOG_IDLE_TIMEOUT: 10m
+    volumes:
+      - models:/models
+      - backends:/backends
+      - configuration:/configuration
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+volumes:
+  models:
+  backends:
+  configuration:
