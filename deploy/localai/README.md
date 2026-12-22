@@ -38,6 +38,14 @@ Modelle listen: `GET /v1/models`, Stimmen: `GET /v1/audio/voices?model=<model>`.
 - Kein Auto-Update: Image-Tag ist auf `v5.3.0` gepinnt.
 - RAM: 4 GB (alter Host) reichte für `qwen3-tts-cpp-0.6b` nicht — OOM genau am Ende der Synthese. Aktuell 10 GB.
 
+
+## TTS-Studio (LAN)
+
+`http://192.168.2.10:8082` — `compare/index.html` als nginx-Container (`tts-studio`) im selben Stack.
+- Text, Zeilen aus Modell + `voice`/`instructions`/Sprache, je Zeile ▶, Player + RTF + Download
+- Voice-Profile: Referenzclip hochladen oder aufnehmen (+ exaktes Transkript) → `localai://voice-profiles/<id>`
+- LAN-Kopie liest den API-Key automatisch aus `web/key.txt` (nicht im Repo). Auf GitHub Pages (https) fehlt die Datei und Mixed-Content blockt http → dort nur mit HTTPS-Endpoint nutzbar.
+
 ## Messwerte (LXC115 auf minisforum6900hx, 8 Threads, CPU-only)
 
 | Modell | RTF (Synthese/Audio) | 20-Min-Artikel |
