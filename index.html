@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TTS-Vergleich · LocalAI</title>
+<title>TTS-Studio · LocalAI</title>
 <style>
   :root { --bg:#0f1115; --card:#181c23; --fg:#e6e6e6; --muted:#8b93a1; --accent:#5b9dff; --err:#ff6b6b; --ok:#43c97a; }
   * { box-sizing: border-box; }
@@ -15,7 +15,8 @@
   label { display:block; font-size:12px; color:var(--muted); margin-bottom:4px; }
   input, select, textarea, button { font:inherit; color:var(--fg); background:#0d1014; border:1px solid #2a313d;
          border-radius:7px; padding:8px; }
-  input:focus, select:focus, textarea:focus { outline:1px solid var(--accent); }
+  input[type=checkbox] { width:18px; height:18px; padding:0; }
+  input[type=file] { padding:4px; font-size:13px; }
   textarea { width:100%; min-height:96px; resize:vertical; }
   button { background:#22304a; border-color:#2f4870; cursor:pointer; }
   button:hover { background:#2b3d5e; }
@@ -33,18 +34,22 @@
   .err { color:var(--err); font-size:12px; word-break:break-word; }
   .ok { color:var(--ok); }
   .muted { color:var(--muted); }
-  .toolbar { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
+  .toolbar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:8px; }
   .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
   @media (max-width:720px){ .grid2 { grid-template-columns:1fr; } th:nth-child(2), td:nth-child(2){ display:none; } }
-  details summary { cursor:pointer; color:var(--muted); font-size:13px; }
+  details summary { cursor:pointer; color:var(--fg); font-size:14px; }
   code { font-size:12px; color:#9ecbff; }
+  .pill { display:inline-block; padding:6px 10px; border:1px solid #2f4870; border-radius:999px;
+          background:#1b2536; margin:0 6px 6px 0; font-size:13px; cursor:pointer; }
+  .pill:hover { background:#26466e; }
 </style>
 </head>
 <body>
-<h1>TTS-Vergleich</h1>
-<p class="sub">Alles lokal gegen LocalAI (<code>/v1/audio/speech</code>). Text einmal eingeben, Zeilen anlegen, generieren, anhören.</p>
+<h1>TTS-Studio</h1>
+<p class="sub">Lokal gegen LocalAI (<code>/v1/audio/speech</code>): Text eingeben, Stimme/Instruktion wählen, generieren, anhören, Referenzstimme klonen.</p>
 
 <div id="mixedWarn" class="card warn" style="display:none"></div>
+<div id="keyBanner" class="card warn" style="display:none"></div>
 
 <div class="card">
   <details>
@@ -54,7 +59,7 @@
       <div><label>API-Key (nur localStorage)</label><input id="apiKey" type="password" placeholder="LOCALAI_API_KEY"></div>
     </div>
     <div class="toolbar">
-      <button id="saveCfg">Speichern</button>
+      <button id="saveCfg" class="primary">Speichern</button>
       <button id="loadModels">Modelle laden</button>
       <span id="cfgStatus" class="muted"></span>
     </div>
@@ -80,25 +85,45 @@
   </table>
 </div>
 
+<div class="card">
+  <details>
+    <summary>Voice-Profile (Referenzstimme klonen)</summary>
+    <p class="sub" style="margin:8px 0">Referenzaudio (ideal 5–30 s, klares Deutsch) + exaktes Transkript. Wird serverseitig als
+      <code>localai://voice-profiles/&lt;id&gt;</code> gespeichert und lässt sich in der Spalte „Stimme" als <code>voice</code> nutzen.</p>
+    <div id="profileList" class="muted">– noch keine Profile geladen –</div>
+    <div class="grid2" style="margin-top:10px">
+      <div><label>Name</label><input id="vpName" placeholder="Erzähler Müller"></div>
+      <div><label>Sprache</label><input id="vpLang" value="de"></div>
+    </div>
+    <label style="margin-top:8px">Transkript (exakt das Gesagte)</label>
+    <textarea id="vpTranscript" style="min-height:60px"></textarea>
+    <div class="toolbar">
+      <input type="file" id="vpFile" accept="audio/*">
+      <button id="vpRecord">● Aufnehmen</button>
+      <label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" id="vpConsent"> Einverständnis</label>
+      <button id="vpCreate" class="primary">Profil anlegen</button>
+      <span id="vpStatus" class="muted"></span>
+    </div>
+  </details>
+</div>
+
 <script>
-const LS = {
-  base: 'tts_base', key: 'tts_key', text: 'tts_text', rows: 'tts_rows'
-};
+const LS = { base:'tts_base', key:'tts_key', text:'tts_text', rows:'tts_rows' };
 const DEFAULT_TEXT = "Kaffee ist ein Getränk aus gerösteten Kaffeebohnen. Der Anbau erfolgt in über 50 Ländern, hauptsächlich in den Tropen. Im Jahr 1999 wurden weltweit etwa 7 Millionen Tonnen geerntet, Brasilien lag mit rund 2,5 Millionen Tonnen vorn.";
 const DEFAULT_ROWS = [
   { model:'qwen3-tts-cpp-1.7b-base-q4', mode:'voice', value:'localai://voice-profiles/d03d5029-72eb-42c7-b6f2-eb466fefa306', lang:'de', on:true },
   { model:'qwen3-tts-cpp-1.7b-voicedesign-q4', mode:'instructions', value:'männlich, tief, warm, ruhig, langsam, eindringlicher Erzähler', lang:'de', on:false },
-  { model:'qwen3-tts-cpp-1.7b-customvoice-q4', mode:'voice', value:'ryan', lang:'de', on:true },
-  { model:'qwen3-tts-cpp-1.7b-customvoice-q4', mode:'voice', value:'dylan', lang:'de', on:false },
+  { model:'qwen3-tts-cpp-1.7b-customvoice-q4', mode:'voice', value:'ryan', lang:'de', on:false },
   { model:'qwen3-tts-cpp-1.7b-base-q4', mode:'none', value:'', lang:'de', on:false },
   { model:'qwen3-tts-cpp-0.6b-base-q4', mode:'none', value:'', lang:'de', on:false },
   { model:'vits-piper-de_DE-thorsten-sherpa', mode:'none', value:'', lang:'de', on:false },
 ];
 let models = [];
 let rows = JSON.parse(localStorage.getItem(LS.rows) || 'null') || DEFAULT_ROWS.map(r => ({...r}));
-
+let pendingAudio = null;   // Blob der Referenzaufnahme
 const $ = id => document.getElementById(id);
-$('apiBase').value = localStorage.getItem(LS.base) || 'http://192.168.2.10:8081';
+
+$('apiBase').value = localStorage.getItem(LS.base) || (location.protocol + '//' + location.hostname + ':8081');
 $('apiKey').value = localStorage.getItem(LS.key) || '';
 $('text').value = localStorage.getItem(LS.text) || DEFAULT_TEXT;
 
@@ -106,19 +131,28 @@ if (location.protocol === 'https:' && ($('apiBase').value || '').startsWith('htt
   const w = $('mixedWarn');
   w.style.display = 'block';
   w.innerHTML = 'Diese Seite läuft über <b>https</b>, die API-Basis ist <b>http</b> — Browser blockieren das (Mixed Content). ' +
-                'Entweder die Seite lokal über http öffnen oder LocalAI über HTTPS erreichbar machen.';
+                'Seite lokal über http öffnen oder LocalAI über HTTPS erreichbar machen.';
 }
+if (!$('apiKey').value) {
+  // LAN-Kopie: Key liegt als key.txt neben der Seite (nicht im Repo) -> automatisch laden
+  fetch('key.txt').then(r => r.ok ? r.text() : Promise.reject()).then(t => {
+    $('apiKey').value = t.trim(); $('keyBanner').style.display='none'; loadModels(); loadProfiles();
+  }).catch(() => {});
+}
+if (!$('apiKey').value) { $('keyBanner').style.display='block'; $('keyBanner').textContent = 'Kein API-Key gesetzt — oben unter „Verbindung & Einstellungen" eintragen und speichern.'; }
 
 function saveCfg() {
   localStorage.setItem(LS.base, $('apiBase').value.trim().replace(/\/$/, ''));
   localStorage.setItem(LS.key, $('apiKey').value.trim());
   $('cfgStatus').textContent = 'gespeichert';
-  loadModels();
+  $('keyBanner').style.display = $('apiKey').value.trim() ? 'none' : 'block';
+  loadModels(); loadProfiles();
 }
 
 async function api(path, opts = {}) {
-  const base = ($('apiBase').value.trim().replace(/\/$/, ''));
-  const headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
+  const base = $('apiBase').value.trim().replace(/\/$/, '');
+  const headers = Object.assign({}, opts.headers || {});
+  if (!(opts.body instanceof FormData)) headers['Content-Type'] = 'application/json';
   const k = $('apiKey').value.trim();
   if (k) headers['Authorization'] = 'Bearer ' + k;
   const res = await fetch(base + path, Object.assign({ headers }, opts));
@@ -132,8 +166,7 @@ async function api(path, opts = {}) {
 
 async function loadModels() {
   try {
-    const res = await api('/v1/models');
-    const j = await res.json();
+    const j = await (await api('/v1/models')).json();
     models = (j.data || []).map(m => m.id);
     $('cfgStatus').textContent = models.length + ' Modelle geladen';
     renderRows();
@@ -142,9 +175,27 @@ async function loadModels() {
   }
 }
 
+async function loadProfiles() {
+  try {
+    const j = await (await api('/api/voice-profiles')).json();
+    const list = Array.isArray(j) ? j : (j.data || j.profiles || []);
+    const el = $('profileList');
+    if (!list.length) { el.textContent = '– keine Profile vorhanden –'; return; }
+    el.innerHTML = list.map(p => {
+      const ref = p.reference || p.voice || ('localai://voice-profiles/' + p.id);
+      return `<span class="pill" title="${ref}" data-ref="${ref}" data-add="${1}">${escapeHtml(p.name || p.id)} · ${escapeHtml(p.language || '?')} → Zeile</span>`;
+    }).join('');
+    el.querySelectorAll('[data-add]').forEach(btn => btn.onclick = () => {
+      rows.push({ model:'qwen3-tts-cpp-1.7b-base-q4', mode:'voice', value: btn.dataset.ref, lang:'de', on:true });
+      localStorage.setItem(LS.rows, JSON.stringify(rows)); renderRows();
+    });
+  } catch (e) { $('profileList').innerHTML = '<span class="err">Profile: ' + e.message + '</span>'; }
+}
+
+function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
 function renderRows() {
-  const tb = $('rows');
-  tb.innerHTML = '';
+  const tb = $('rows'); tb.innerHTML = '';
   rows.forEach((r, i) => {
     const tr = document.createElement('tr');
     const modelOpts = (models.length ? models : [...new Set([r.model, ...DEFAULT_ROWS.map(x=>x.model)])])
@@ -159,10 +210,10 @@ function renderRows() {
             <option value="voice" ${r.mode==='voice'?'selected':''}>voice</option>
             <option value="instructions" ${r.mode==='instructions'?'selected':''}>instr.</option>
           </select></div>
-          <div><input data-k="value" data-i="${i}" value="${(r.value||'').replace(/"/g,'&quot;')}" placeholder="ryan / Beschreibung"></div>
+          <div><input data-k="value" data-i="${i}" value="${escapeHtml(r.value||'')}" placeholder="ryan / Profil-URI / Beschreibung"></div>
         </div>
       </td>
-      <td style="width:70px"><input data-k="lang" data-i="${i}" value="${r.lang||'de'}" style="width:56px"></td>
+      <td style="width:70px"><input data-k="lang" data-i="${i}" value="${escapeHtml(r.lang||'de')}" style="width:56px"></td>
       <td><button data-k="gen" data-i="${i}">▶</button></td>
       <td data-out="${i}"><span class="muted">—</span></td>`;
     tb.appendChild(tr);
@@ -199,15 +250,13 @@ async function generate(i) {
     const synth = (performance.now() - t0) / 1000;
     const url = URL.createObjectURL(blob);
     const dur = await new Promise(res2 => {
-      const a = new Audio();
-      a.preload = 'metadata';
-      a.src = url;
+      const a = new Audio(); a.preload = 'metadata'; a.src = url;
       a.onloadedmetadata = () => res2(a.duration || 0);
       a.onerror = () => res2(0);
       setTimeout(() => res2(0), 4000);
     });
     const rtf = dur ? (synth / dur).toFixed(2) : '?';
-    const name = (r.model + (r.value ? '_' + r.value.replace(/\W+/g, '-').slice(0, 24) : '') + '.mp3').replace(/[^\w.@-]/g, '_');
+    const name = (r.model + (r.value ? '_' + r.value.replace(/\W+/g, '-').slice(-24) : '') + '.mp3').replace(/[^\w.@-]/g, '_');
     setOut(i, `
       <div class="num">synth ${synth.toFixed(1)} s · audio ${dur.toFixed(1)} s · RTF <b>${rtf}</b></div>
       <audio controls src="${url}"></audio>
@@ -219,20 +268,84 @@ async function generate(i) {
 
 async function generateAll() {
   $('genAll').disabled = true;
-  for (let i = 0; i < rows.length; i++) {
-    if (rows[i].on) await generate(i);
-  }
+  for (let i = 0; i < rows.length; i++) if (rows[i].on) await generate(i);
   $('genAll').disabled = false;
 }
+
+/* ---------- Referenzaudio -> 24 kHz mono 16-bit WAV ---------- */
+async function toWav24k(blob) {
+  const ac = new (window.AudioContext || window.webkitAudioContext)();
+  const decoded = await ac.decodeAudioData(await blob.arrayBuffer());
+  const off = new OfflineAudioContext(1, Math.max(1, Math.ceil(decoded.duration * 24000)), 24000);
+  const src = off.createBufferSource(); src.buffer = decoded; src.connect(off.destination); src.start();
+  const rendered = await off.startRendering();
+  const pcm = rendered.getChannelData(0);
+  const out = new DataView(new ArrayBuffer(44 + pcm.length * 2));
+  const w = (o, s) => { for (let i = 0; i < s.length; i++) out.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, 'RIFF'); out.setUint32(4, 36 + pcm.length * 2, true); w(8, 'WAVEfmt ');
+  out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, 1, true);
+  out.setUint32(24, 24000, true); out.setUint32(28, 48000, true); out.setUint16(32, 2, true); out.setUint16(34, 16, true);
+  w(36, 'data'); out.setUint32(40, pcm.length * 2, true);
+  for (let i = 0; i < pcm.length; i++) out.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 32767, true);
+  ac.close();
+  return new Blob([out.buffer], { type: 'audio/wav' });
+}
+
+let mediaRec = null, recChunks = [];
+$('vpRecord').onclick = async () => {
+  if (mediaRec && mediaRec.state === 'recording') { mediaRec.stop(); $('vpRecord').textContent = '● Aufnehmen'; return; }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    recChunks = [];
+    mediaRec = new MediaRecorder(stream);
+    mediaRec.ondataavailable = e => recChunks.push(e.data);
+    mediaRec.onstop = async () => {
+      stream.getTracks().forEach(t => t.stop());
+      const blob = new Blob(recChunks, { type: 'audio/webm' });
+      await takeAudio(blob, 'Aufnahme');
+    };
+    mediaRec.start(); $('vpRecord').textContent = '■ Stopp';
+  } catch (e) { $('vpStatus').innerHTML = '<span class="err">Mic: ' + e.message + '</span>'; }
+};
+
+async function takeAudio(blob, label) {
+  $('vpStatus').textContent = 'konvertiere ' + label + '…';
+  try {
+    pendingAudio = await toWav24k(blob);
+    $('vpStatus').innerHTML = '<span class="ok">' + label + ' bereit (' + (pendingAudio.size / 1024).toFixed(0) + ' kB wav)</span>';
+  } catch (e) { $('vpStatus').innerHTML = '<span class="err">Audio: ' + e.message + '</span>'; }
+}
+$('vpFile').onchange = e => { const f = e.target.files[0]; if (f) takeAudio(f, f.name); };
+
+$('vpCreate').onclick = async () => {
+  if (!pendingAudio) { $('vpStatus').innerHTML = '<span class="err">erst Audio wählen/aufnehmen</span>'; return; }
+  if (!$('vpTranscript').value.trim()) { $('vpStatus').innerHTML = '<span class="err">Transkript fehlt</span>'; return; }
+  if (!$('vpConsent').checked) { $('vpStatus').innerHTML = '<span class="err">Einverständnis bestätigen</span>'; return; }
+  const fd = new FormData();
+  fd.append('name', $('vpName').value.trim() || 'Profil');
+  fd.append('language', $('vpLang').value.trim() || 'de');
+  fd.append('transcript', $('vpTranscript').value.trim());
+  fd.append('consent_confirmed', 'true');
+  fd.append('audio', pendingAudio, 'reference.wav');
+  $('vpStatus').textContent = 'lade hoch…';
+  try {
+    const j = await (await api('/api/voice-profiles', { method: 'POST', body: fd })).json();
+    const ref = j.reference || j.voice || ('localai://voice-profiles/' + j.id);
+    $('vpStatus').innerHTML = '<span class="ok">angelegt: ' + escapeHtml(ref) + '</span>';
+    pendingAudio = null;
+    loadProfiles();
+  } catch (e) { $('vpStatus').innerHTML = '<span class="err">' + e.message + '</span>'; }
+};
 
 $('saveCfg').onclick = saveCfg;
 $('loadModels').onclick = loadModels;
 $('genAll').onclick = generateAll;
-$('addRow').onclick = () => { rows.push({ model: models[0] || 'qwen3-tts-cpp-1.7b-voicedesign-q4', mode: 'none', value: '', lang: 'de', on: true }); localStorage.setItem(LS.rows, JSON.stringify(rows)); renderRows(); };
+$('addRow').onclick = () => { rows.push({ model: models[0] || 'qwen3-tts-cpp-1.7b-voicedesign-q4', mode:'none', value:'', lang:'de', on:true }); localStorage.setItem(LS.rows, JSON.stringify(rows)); renderRows(); };
 $('text').oninput = () => localStorage.setItem(LS.text, $('text').value);
 
 renderRows();
 loadModels();
+loadProfiles();
 </script>
 </body>
 </html>
