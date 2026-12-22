@@ -21,10 +21,12 @@ def models():
     return [m["id"] for m in req("/v1/models")["data"]]
 
 
-def speak(model, text, voice=None, out=None):
+def speak(model, text, voice=None, out=None, instructions=None):
     payload = {"model": model, "input": text, "response_format": "mp3"}
     if voice:
         payload["voice"] = voice
+    if instructions:
+        payload["instructions"] = instructions
     t0 = time.time()
     audio = req("/v1/audio/speech", payload, raw=True)
     dt = time.time() - t0

@@ -86,7 +86,8 @@ const LS = {
 };
 const DEFAULT_TEXT = "Kaffee ist ein Getränk aus gerösteten Kaffeebohnen. Der Anbau erfolgt in über 50 Ländern, hauptsächlich in den Tropen. Im Jahr 1999 wurden weltweit etwa 7 Millionen Tonnen geerntet, Brasilien lag mit rund 2,5 Millionen Tonnen vorn.";
 const DEFAULT_ROWS = [
-  { model:'qwen3-tts-cpp-1.7b-voicedesign-q4', mode:'instructions', value:'männlich, tief, warm, ruhig, langsam, eindringlicher Erzähler', lang:'de', on:true },
+  { model:'qwen3-tts-cpp-1.7b-base-q4', mode:'voice', value:'localai://voice-profiles/d03d5029-72eb-42c7-b6f2-eb466fefa306', lang:'de', on:true },
+  { model:'qwen3-tts-cpp-1.7b-voicedesign-q4', mode:'instructions', value:'männlich, tief, warm, ruhig, langsam, eindringlicher Erzähler', lang:'de', on:false },
   { model:'qwen3-tts-cpp-1.7b-customvoice-q4', mode:'voice', value:'ryan', lang:'de', on:true },
   { model:'qwen3-tts-cpp-1.7b-customvoice-q4', mode:'voice', value:'dylan', lang:'de', on:false },
   { model:'qwen3-tts-cpp-1.7b-base-q4', mode:'none', value:'', lang:'de', on:false },
