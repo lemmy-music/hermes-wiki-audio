@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""Legt die wiki_*-Collections in PocketBase an (idempotent)."""
+import json, pathlib, sys
+sys.path.insert(0, "/root/wiki-audio/tools")
+from pb_admin import post, get, PB, email, password
+
+tok = post("/api/collections/_superusers/auth-with-password", {"identity": email, "password": password})["token"]
+
+
+def exists(name):
+    try:
+        return get(f"/api/collections/{name}", tok)
+    except Exception:
+        return None
+
+
+def text(name, required=False, max_=None):
+    return {"name": name, "type": "text", "required": required, "system": False, "hidden": False,
+            "presentable": False, "autogeneratePattern": "", "pattern": "", "min": 0, "max": max_ or 0}
+
+
+def number(name, required=False, only_int=True):
+    return {"name": name, "type": "number", "required": required, "system": False, "hidden": False,
+            "presentable": False, "min": None, "max": None, "onlyInt": only_int}
+
+
+def select(name, values, required=False):
+    return {"name": name, "type": "select", "required": required, "system": False, "hidden": False,
+            "presentable": False, "values": values, "maxSelect": 1, "minSelect": 0, "max": None}
+
+
+def relation(name, coll_id, required=False):
+    return {"name": name, "type": "relation", "required": required, "system": False, "hidden": False,
+            "presentable": False, "collectionId": coll_id, "cascadeDelete": True, "minSelect": 0, "maxSelect": 1}
+
+
+def file_field(name, max_mb=8):
+    return {"name": name, "type": "file", "required": False, "system": False, "hidden": False,
+            "presentable": False, "maxSelect": 1, "maxSize": max_mb * 1024 * 1024, "mimeTypes": ["audio/mpeg"]}
+
+
+def date_field(name):
+    return {"name": name, "type": "date", "required": False, "system": False, "hidden": False,
+            "presentable": False, "min": "", "max": ""}
+
+
+def create(spec):
+    body = {"type": "base", "system": False}
+    body.update(spec)
+    return post("/api/collections", body, tok)
+
+
+def upsert(spec):
+    cur = exists(spec["name"])
+    if cur:
+        print(f"= {spec['name']} existiert ({cur['id']})")
+        return cur
+    c = create(spec)
+    print(f"+ {spec['name']} angelegt ({c['id']})")
+    return c
+
+
+articles = upsert({
+    "name": "wiki_articles",
+    "fields": [
+        text("lang", required=True, max_=8),
+        number("page_id", required=True),
+        text("title", required=True, max_=300),
+        text("url", max_=500),
+    ],
+    "indexes": ["CREATE UNIQUE INDEX `idx_wiki_articles_lang_page` ON `wiki_articles` (`lang`, `page_id`)"],
+    "listRule": "", "viewRule": "", "createRule": "", "updateRule": None, "deleteRule": None,
+})
+
+renders = upsert({
+    "name": "wiki_renders",
+    "fields": [
+        relation("article", articles["id"], required=True),
+        number("revision"),
+        text("voice", required=True, max_=30),
+        select("status", ["queued", "fetching", "rendering", "ready", "failed"], required=True),
+        text("error", max_=1000),
+        number("section_count"),
+        number("segment_count"),
+        number("chars"),
+        number("duration_sec", only_int=False),
+        number("attempts"),
+        number("priority"),
+        date_field("lease_until"),
+    ],
+    "indexes": ["CREATE UNIQUE INDEX `idx_wiki_renders_unique` ON `wiki_renders` (`article`, `revision`, `voice`)",
+                "CREATE INDEX `idx_wiki_renders_status` ON `wiki_renders` (`status`, `priority`)"],
+    "listRule": "", "viewRule": "", "createRule": "", "updateRule": None, "deleteRule": None,
+})
+
+segments = upsert({
+    "name": "wiki_segments",
+    "fields": [
+        relation("render", renders["id"], required=True),
+        number("idx", required=True),
+        number("section_idx", required=True),
+        text("heading", max_=300),
+        text("text", max_=20000),
+        text("text_hash", max_=64),
+        file_field("audio"),
+        number("duration_sec", only_int=False),
+        number("chars"),
+    ],
+    "indexes": ["CREATE UNIQUE INDEX `idx_wiki_segments_unique` ON `wiki_segments` (`render`, `idx`)"],
+    "listRule": "", "viewRule": "", "createRule": None, "updateRule": None, "deleteRule": None,
+})
+
+out = {"wiki_articles": articles["id"], "wiki_renders": renders["id"], "wiki_segments": segments["id"]}
+pathlib.Path("/root/wiki-audio/schema").mkdir(exist_ok=True)
+pathlib.Path("/root/wiki-audio/schema/collections.json").write_text(json.dumps(out, indent=1))
+print(json.dumps(out))
