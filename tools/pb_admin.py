@@ -21,6 +21,14 @@ def get(path, token):
         return json.loads(resp.read())
 
 
+def patch(path, payload, token):
+    h = {"Content-Type": "application/json", "Authorization": token}
+    r = urllib.request.Request(PB + path, data=json.dumps(payload).encode(),
+                              headers=h, method="PATCH")
+    with urllib.request.urlopen(r, timeout=15) as resp:
+        return json.loads(resp.read())
+
+
 if __name__ == "__main__":
     auth = post("/api/collections/_superusers/auth-with-password", {"identity": email, "password": password})
     tok = auth["token"]

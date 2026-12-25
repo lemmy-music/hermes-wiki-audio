@@ -2,7 +2,7 @@
 """Legt die wiki_*-Collections in PocketBase an (idempotent)."""
 import json, pathlib, sys
 sys.path.insert(0, "/root/wiki-audio/tools")
-from pb_admin import post, get, PB, email, password
+from pb_admin import post, get, patch, PB, email, password
 
 tok = post("/api/collections/_superusers/auth-with-password", {"identity": email, "password": password})["token"]
 
@@ -44,6 +44,11 @@ def date_field(name):
             "presentable": False, "min": "", "max": ""}
 
 
+def autodate(name, on_create=True, on_update=False):
+    return {"name": name, "type": "autodate", "onCreate": on_create, "onUpdate": on_update,
+            "system": False, "hidden": False, "presentable": False}
+
+
 def create(spec):
     body = {"type": "base", "system": False}
     body.update(spec)
@@ -52,11 +57,30 @@ def create(spec):
 
 def upsert(spec):
     cur = exists(spec["name"])
-    if cur:
-        print(f"= {spec['name']} existiert ({cur['id']})")
-        return cur
-    c = create(spec)
-    print(f"+ {spec['name']} angelegt ({c['id']})")
+    if not cur:
+        c = create(spec)
+        print(f"+ {spec['name']} angelegt ({c['id']})")
+        return c
+    # Sync an existing collection: reuse the field ids so stored data survives
+    # and only the changed attributes (required flags, new fields, indexes) move.
+    ids = {f["name"]: f["id"] for f in cur.get("fields", [])}
+    fields = []
+    for field in spec["fields"]:
+        field = dict(field)
+        if field["name"] in ids:
+            field["id"] = ids[field["name"]]
+        fields.append(field)
+    body = {
+        "fields": fields,
+        "indexes": spec.get("indexes", []),
+        "listRule": spec.get("listRule"),
+        "viewRule": spec.get("viewRule"),
+        "createRule": spec.get("createRule"),
+        "updateRule": spec.get("updateRule"),
+        "deleteRule": spec.get("deleteRule"),
+    }
+    c = patch(f"/api/collections/{cur['id']}", body, tok)
+    print(f"~ {spec['name']} aktualisiert ({cur['id']})")
     return c
 
 
@@ -67,6 +91,8 @@ articles = upsert({
         number("page_id", required=True),
         text("title", required=True, max_=300),
         text("url", max_=500),
+        autodate("created"),
+        autodate("updated", on_update=True),
     ],
     "indexes": ["CREATE UNIQUE INDEX `idx_wiki_articles_lang_page` ON `wiki_articles` (`lang`, `page_id`)"],
     "listRule": "", "viewRule": "", "createRule": "", "updateRule": None, "deleteRule": None,
@@ -87,6 +113,8 @@ renders = upsert({
         number("attempts"),
         number("priority"),
         date_field("lease_until"),
+        autodate("created"),
+        autodate("updated", on_update=True),
     ],
     "indexes": ["CREATE UNIQUE INDEX `idx_wiki_renders_unique` ON `wiki_renders` (`article`, `revision`, `voice`)",
                 "CREATE INDEX `idx_wiki_renders_status` ON `wiki_renders` (`status`, `priority`)"],
@@ -97,14 +125,18 @@ segments = upsert({
     "name": "wiki_segments",
     "fields": [
         relation("render", renders["id"], required=True),
-        number("idx", required=True),
-        number("section_idx", required=True),
+        # Not "required": PocketBase treats the number 0 as blank, so a
+        # required number field can never store idx=0 / section_idx=0.
+        number("idx"),
+        number("section_idx"),
         text("heading", max_=300),
         text("text", max_=20000),
         text("text_hash", max_=64),
         file_field("audio"),
         number("duration_sec", only_int=False),
         number("chars"),
+        autodate("created"),
+        autodate("updated", on_update=True),
     ],
     "indexes": ["CREATE UNIQUE INDEX `idx_wiki_segments_unique` ON `wiki_segments` (`render`, `idx`)"],
     "listRule": "", "viewRule": "", "createRule": None, "updateRule": None, "deleteRule": None,
