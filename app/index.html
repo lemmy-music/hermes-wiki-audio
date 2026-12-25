@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<meta name="description" content="Wikipedia-Artikel als Hörbuch: lesen und anhören.">
+<title>Wiki-Audio</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232d5ba8'/%3E%3Cpath d='M13 7v16.5a3.5 3.5 0 1 1-2-3.16V9z' fill='%23fff'/%3E%3Cpath d='M14 8l9-2v3l-9 2z' fill='%235b9dff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div id="statusLine" role="status" aria-live="polite"></div>
+
+<!-- ============================ Start ============================ -->
+<main id="view-home" class="view">
+  <header class="app-head">
+    <h1>Wiki-Audio</h1>
+    <p class="sub">Wikipedia-Artikel aufbereiten, lesen und als Hörbuch anhören.</p>
+  </header>
+
+  <section class="card">
+    <form id="prepareForm" novalidate>
+      <label for="q">Wikipedia-URL oder Titel</label>
+      <input id="q" type="text" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false"
+             placeholder="z. B. Kaffee oder https://de.wikipedia.org/wiki/Kaffee">
+      <div class="form-row">
+        <div>
+          <label for="lang">Sprache</label>
+          <select id="lang">
+            <option value="de">Deutsch (de)</option>
+            <option value="en">Englisch (en)</option>
+          </select>
+        </div>
+        <div>
+          <label for="voice">Stimme</label>
+          <select id="voice">
+            <option value="qualitaet">Qualität (Erzähler)</option>
+            <option value="schnell">Schnell (Piper)</option>
+          </select>
+        </div>
+      </div>
+      <button id="prepareBtn" class="primary big" type="submit">▶ Als Hörbuch vorbereiten</button>
+      <p id="homeHint" class="hint"></p>
+    </form>
+  </section>
+
+  <section class="list-head">
+    <h2>Hörbücher</h2>
+    <button id="refreshList" class="ghost" type="button" title="Neu laden" aria-label="Liste neu laden">↻</button>
+  </section>
+  <div id="renderList" class="render-list"><p class="muted">lade …</p></div>
+
+  <p id="cfgInfo" class="cfg muted"></p>
+</main>
+
+<!-- ============================ Artikel ============================ -->
+<main id="view-article" class="view" hidden>
+  <header class="art-head">
+    <a class="back" href="#/" aria-label="Zur Startseite">←</a>
+    <div class="ah-text">
+      <h1 id="artTitle">…</h1>
+      <div class="ah-meta">
+        <span id="artLang" class="chip">de</span>
+        <a id="artWikiLink" href="#" target="_blank" rel="noopener noreferrer">Wikipedia ↗</a>
+      </div>
+    </div>
+  </header>
+
+  <section id="abPanel" class="ab-panel">
+    <div class="ab-head">
+      <button id="abToggle" class="ab-toggle" type="button" aria-expanded="true" aria-label="Hörbuch-Bereich ein-/ausklappen">⌃</button>
+      <strong>Hörbuch</strong>
+      <span id="abBadge" class="badge">–</span>
+      <select id="abVoice" aria-label="Stimme">
+        <option value="qualitaet">Qualität</option>
+        <option value="schnell">Schnell</option>
+      </select>
+    </div>
+    <div id="abBody" class="ab-body"></div>
+  </section>
+
+  <article id="content"><p class="muted">Lade Artikel …</p></article>
+</main>
+
+<!-- ============================ Player ============================ -->
+<div id="player" class="player" hidden>
+  <div class="pl-inner">
+    <div class="pl-notice" id="plNotice" hidden>
+      <span id="plNoticeText"></span>
+      <button id="plRestart" type="button">Von vorn</button>
+    </div>
+    <div class="pl-top">
+      <div class="pl-meta">
+        <span id="plTitle"></span>
+        <span id="plChapter"></span>
+      </div>
+      <button id="plChaptersBtn" type="button" title="Kapitel" aria-label="Kapitelliste">☰ Kapitel</button>
+    </div>
+    <div class="pl-seek">
+      <span id="plCur">0:00</span>
+      <input id="plSeek" type="range" min="0" max="1000" step="1" value="0" aria-label="Fortschritt im Abschnitt">
+      <span id="plDur">0:00</span>
+    </div>
+    <div class="pl-ctrl">
+      <button id="plPrev" type="button" title="Vorheriges Segment" aria-label="Vorheriges Segment">⏮</button>
+      <button id="plBack" type="button" title="15 Sekunden zurück" aria-label="15 Sekunden zurück">-15</button>
+      <button id="plPlay" class="pl-play" type="button" title="Abspielen / Pause" aria-label="Abspielen">▶</button>
+      <button id="plFwd" type="button" title="15 Sekunden vor" aria-label="15 Sekunden vor">+15</button>
+      <button id="plNext" type="button" title="Nächstes Segment" aria-label="Nächstes Segment">⏭</button>
+    </div>
+    <div class="pl-total muted" id="plTotal"></div>
+    <div class="pl-chapters" id="plChapters" hidden></div>
+    <audio id="plAudio" preload="metadata"></audio>
+  </div>
+</div>
+
+<script src="config.js"></script>
+<script src="api.js"></script>
+<script src="player.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
