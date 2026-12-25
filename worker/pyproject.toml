@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wiki-audio-worker"
+version = "0.1.0"
+description = "Wikipedia -> TTS worker: fetch articles, normalise text, synthesise via LocalAI, store segments in PocketBase"
+requires-python = ">=3.11"
+dependencies = [
+    "httpx>=0.27",
+    "beautifulsoup4>=4.12",
+    "lxml>=5.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[tool.setuptools.packages.find]
+include = ["wiki_audio*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
