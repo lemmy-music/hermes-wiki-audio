@@ -30,8 +30,8 @@ Modelle listen: `GET /v1/models`, Stimmen: `GET /v1/audio/voices?model=<model>`.
 
 ## Fallstricke
 
-- **RAM-Schutz (gesetzt):** `LOCALAI_MAX_ACTIVE_BACKENDS=1` (nur ein Modell gleichzeitig, LRU-Eviction beim Modellwechsel) + `LOCALAI_WATCHDOG_IDLE_TIMEOUT=15s` (Modell nach 15 s Idle raus). Gemessen: idle ~1,2 GB, mit 1.7B-Modell ~3,2 GB. Kosten: jeder Modellwechsel ~5–8 s Ladezeit.
-- **Pitfall:** Ohne die beiden Settings sammelt LocalAI jedes benutzte Modell im RAM an — mit 5 installierten Modellen war der LXC bei 12,5/12,5 GB und hing komplett (SSH/HTTP Timeouts), nur Reboot half.
+- **RAM-Schutz (gesetzt):** nur `LOCALAI_WATCHDOG_IDLE_TIMEOUT=15s` — Modelle bleiben **parallel** geladen (Batch über mehrere Modelle läuft ohne Reload), alles wird nach 15 s Idle gekillt. Gemessen: 1,1 GB idle, ~3,2 GB mit 2 Modellen, nach 20 s zurück auf 1,1 GB.
+- `LOCALAI_MAX_ACTIVE_BACKENDS=1` wurde bewusst **entfernt**: das evictet bei jedem Modellwechsel sofort und killt Batch-Jobs.
 - **Persistenz:** `./data:/data` als Volume (enthält `voice-profiles/`). Nur den Unterpfad `data/voice-profiles` zu mounten geht **nicht** — dann antwortet `/api/voice-profiles` mit 500 `permission denied`, weil die App das Verzeichnis selbst anlegen/umbenennen will. Nach `docker cp` aus dem Container: `chown -R 10001:10001 data`.
 - **Profil aus einem VoiceDesign-Treffer bauen:** Clip in der Studio-Seite unten hochladen, Transkript = exakt das Gesprochene (Ziffern ausgeschrieben: „neunzehnhundertneunundneunzig"), Häkchen, anlegen. Danach mit `qwen3-tts-cpp-1.7b-base-q4` + `voice=localai://voice-profiles/<id>` für *beliebige* Texte nutzbar (auch 0.6b-base). CustomVoice/VoiceDesign nehmen keine Profile.
 - **Nach jedem `models install`:** `chown -R 10001:10001 models backends` und `docker compose restart`. LocalAI gibt /backends an uid 10001 ab, die installierten Dateien gehören aber root → sonst `Backend not found` (500) beim ersten Request. Der Restart ist zusätzlich nötig, damit das neue Modell in `/v1/models` auftaucht.
