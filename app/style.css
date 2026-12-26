@@ -444,9 +444,9 @@ label { display: block; font-size: 12px; color: var(--muted); margin: 0 0 4px; }
   color: #0b1220;
   font-weight: 700;
 }
-.pl-aux { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 6px 0 0; }
+.pl-aux { position: relative; display: flex; align-items: center; justify-content: center; gap: 10px; margin: 6px 0 0; }
 .pl-aux > button,
-.pl-aux .pl-sleep-wrap > button {
+.pl-aux .pl-wrap > button {
   min-width: 58px;
   min-height: 44px;
   padding: 0 12px;
@@ -458,30 +458,32 @@ label { display: block; font-size: 12px; color: var(--muted); margin: 0 0 4px; }
   white-space: nowrap;
 }
 .pl-aux > button:hover,
-.pl-aux .pl-sleep-wrap > button:hover { background: #26314a; }
+.pl-aux .pl-wrap > button:hover { background: #26314a; }
 .pl-aux > button.active,
-.pl-aux .pl-sleep-wrap > button.active {
+.pl-aux .pl-wrap > button.active {
   background: #1b2b44;
   border-color: #2d5ba8;
   color: #cfe1ff;
 }
-.pl-sleep-wrap { position: relative; display: inline-flex; }
-.pl-sleep-menu {
+/* Wrapper bleibt statisch: die Popover positionieren sich relativ zu .pl-aux
+   (volle Breite), damit sie auf 390 px nicht über den Rand ragen. */
+.pl-wrap { display: inline-flex; }
+.pl-pop {
   position: absolute;
   bottom: calc(100% + 8px);
   left: 50%;
   transform: translateX(-50%);
+  width: 340px;
+  max-width: calc(100vw - 24px);
   background: #1a1f28;
   border: 1px solid #38455c;
   border-radius: 12px;
   box-shadow: 0 -10px 28px rgba(0, 0, 0, .6);
-  padding: 8px;
+  padding: 10px;
   z-index: 60;
-  width: max-content;
-  max-width: 92vw;
 }
-.pl-sleep-menu[hidden] { display: none; }
-.pl-sleep-head {
+.pl-pop[hidden] { display: none; }
+.pl-pop-head {
   display: block;
   font-size: 11px;
   text-transform: uppercase;
@@ -489,18 +491,68 @@ label { display: block; font-size: 12px; color: var(--muted); margin: 0 0 4px; }
   color: var(--muted);
   padding: 0 2px 6px;
 }
-.pl-sleep-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; width: 212px; }
-.pl-sleep-opts button {
-  min-height: 44px;
+.pl-step-row { display: flex; align-items: center; gap: 8px; }
+.pl-step-row .pl-num {
+  flex: 1 1 auto;
   min-width: 0;
-  padding: 0 8px;
-  font-size: 13px;
+  text-align: center;
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  min-height: 46px;
+}
+.pl-num.invalid { border-color: var(--err); }
+.pl-num::placeholder { font-size: 13px; font-weight: 400; color: var(--muted); }
+.pl-step {
+  flex: 0 0 auto;
+  min-width: 46px;
+  min-height: 46px;
+  padding: 0;
+  font-size: 20px;
+  line-height: 1;
   background: #1e2634;
   border-color: #2c3a52;
 }
-.pl-sleep-opts button:hover { background: #26314a; }
-.pl-sleep-opts button.active { background: #1b2b44; border-color: #2d5ba8; color: #cfe1ff; }
-.pl-sleep-opts button.pl-sleep-off { color: var(--muted); grid-column: 1 / -1; }
+.pl-step:hover { background: #26314a; }
+.pl-pop-hint { margin: 6px 2px 0; font-size: 12px; color: var(--warn); }
+.pl-pop-hint:empty { display: none; }
+.pl-pop-status { margin: 6px 2px 0; font-size: 12px; color: var(--muted); }
+.pl-pop-status:empty { display: none; }
+.pl-chips { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 8px 0 0; }
+.pl-chips.pl-chips-5 { grid-template-columns: repeat(5, 1fr); }
+.pl-chips button {
+  min-height: 44px;
+  min-width: 0;
+  padding: 0 4px;
+  font-size: 13px;
+  background: #1e2634;
+  border-color: #2c3a52;
+  font-variant-numeric: tabular-nums;
+}
+.pl-chips button:hover { background: #26314a; }
+.pl-chips button.active { background: #1b2b44; border-color: #2d5ba8; color: #cfe1ff; }
+.pl-pop-actions { display: flex; gap: 8px; margin-top: 8px; }
+.pl-pop-ok {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 600;
+  background: #2d5ba8;
+  border-color: #3d70c4;
+}
+.pl-pop-ok:hover { background: #3769bd; }
+#plSleepStart { margin-top: 8px; width: 100%; }
+.pl-pop-off {
+  width: 100%;
+  margin-top: 8px;
+  min-height: 44px;
+  font-size: 13px;
+  background: #1e2634;
+  border-color: #2c3a52;
+  color: var(--muted);
+}
+.pl-pop-off[hidden] { display: none; }
 .pl-total { text-align: center; font-size: 11px; margin-top: 2px; }
 
 .pl-chapters {

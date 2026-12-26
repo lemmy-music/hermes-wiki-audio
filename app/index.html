@@ -115,18 +115,49 @@
       <button id="plNext" type="button" title="Nächstes Segment" aria-label="Nächstes Segment">⏭</button>
     </div>
     <div class="pl-aux">
-      <button id="plSpeed" type="button" title="Wiedergabegeschwindigkeit" aria-label="Wiedergabegeschwindigkeit 1× – tippen zum Ändern">1×</button>
-      <div class="pl-sleep-wrap">
-        <button id="plSleep" type="button" title="Sleep-Timer" aria-label="Sleep-Timer" aria-haspopup="true" aria-expanded="false">⏱</button>
-        <div id="plSleepMenu" class="pl-sleep-menu" role="menu" aria-label="Sleep-Timer" hidden>
-          <span class="pl-sleep-head">Sleep-Timer</span>
-          <div class="pl-sleep-opts">
-            <button type="button" role="menuitem" data-min="15">15 Min</button>
-            <button type="button" role="menuitem" data-min="30">30 Min</button>
-            <button type="button" role="menuitem" data-min="45">45 Min</button>
-            <button type="button" role="menuitem" data-min="60">60 Min</button>
-            <button type="button" role="menuitem" data-min="0" class="pl-sleep-off">Aus</button>
+      <div class="pl-wrap">
+        <button id="plSpeed" type="button" title="Wiedergabegeschwindigkeit" aria-label="Wiedergabegeschwindigkeit 1× – tippen zum Ändern" aria-haspopup="dialog" aria-expanded="false" aria-controls="plSpeedMenu">1×</button>
+        <div id="plSpeedMenu" class="pl-pop" role="dialog" aria-label="Wiedergabegeschwindigkeit wählen" hidden>
+          <label class="pl-pop-head" for="plSpeedInput">Tempo</label>
+          <div class="pl-step-row">
+            <button id="plSpeedMinus" class="pl-step" type="button" aria-label="Tempo um 0,05 verringern">−</button>
+            <input id="plSpeedInput" class="pl-num" type="text" inputmode="decimal" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" value="1" aria-label="Tempo als Zahl, 0,5 bis 3,0">
+            <button id="plSpeedPlus" class="pl-step" type="button" aria-label="Tempo um 0,05 erhöhen">+</button>
           </div>
+          <p id="plSpeedHint" class="pl-pop-hint" role="status" aria-live="polite"></p>
+          <div id="plSpeedChips" class="pl-chips" role="group" aria-label="Schnellwahl Tempo">
+            <button type="button" data-rate="0.75">0.75</button>
+            <button type="button" data-rate="0.9">0.9</button>
+            <button type="button" data-rate="1">1.0</button>
+            <button type="button" data-rate="1.1">1.1</button>
+            <button type="button" data-rate="1.25">1.25</button>
+            <button type="button" data-rate="1.5">1.5</button>
+            <button type="button" data-rate="1.75">1.75</button>
+            <button type="button" data-rate="2">2.0</button>
+          </div>
+          <div class="pl-pop-actions">
+            <button id="plSpeedOk" class="pl-pop-ok" type="button">OK</button>
+          </div>
+        </div>
+      </div>
+      <div class="pl-wrap">
+        <button id="plSleep" type="button" title="Sleep-Timer" aria-label="Sleep-Timer" aria-haspopup="dialog" aria-expanded="false" aria-controls="plSleepMenu">⏱</button>
+        <div id="plSleepMenu" class="pl-pop" role="dialog" aria-label="Sleep-Timer" hidden>
+          <label class="pl-pop-head" for="plSleepInput">Sleep-Timer</label>
+          <div class="pl-step-row">
+            <input id="plSleepInput" class="pl-num" type="text" inputmode="decimal" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" placeholder="Minuten, z. B. 7" aria-label="Minuten bis zum Pausieren, 0,5 bis 600">
+          </div>
+          <p id="plSleepHint" class="pl-pop-hint" role="status" aria-live="polite"></p>
+          <div id="plSleepChips" class="pl-chips pl-chips-5" role="group" aria-label="Schnellwahl Minuten">
+            <button type="button" data-min="15">15</button>
+            <button type="button" data-min="30">30</button>
+            <button type="button" data-min="45">45</button>
+            <button type="button" data-min="60">60</button>
+            <button type="button" data-min="90">90</button>
+          </div>
+          <button id="plSleepStart" class="pl-pop-ok" type="button">Starten</button>
+          <p id="plSleepStatus" class="pl-pop-status" aria-live="polite"></p>
+          <button id="plSleepOff" class="pl-pop-off" type="button" hidden>Aus</button>
         </div>
       </div>
     </div>
