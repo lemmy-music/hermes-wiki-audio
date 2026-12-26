@@ -120,6 +120,8 @@
       err.status = res.status;
       throw err;
     }
+    // DELETE liefert 204 ohne Body – res.json() würde hier werfen.
+    if (res.status === 204) return null;
     return res.json();
   }
 
@@ -142,6 +144,11 @@
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify(data),
     });
+  }
+
+  function pbDelete(collection, id) {
+    return pbRequest("/api/collections/" + encodeURIComponent(collection) + "/records/" +
+      encodeURIComponent(String(id || "")), { method: "DELETE" });
   }
 
   function findArticle(lang, pageId) {
@@ -330,6 +337,7 @@
     pbRequest: pbRequest,
     pbList: pbList,
     pbCreate: pbCreate,
+    pbDelete: pbDelete,
     findArticle: findArticle,
     upsertArticle: upsertArticle,
     findRender: findRender,

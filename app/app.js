@@ -43,6 +43,13 @@
     route: null,
     info: null,
     articleRec: null,
+    // Aktive Stimme für DIESEN Artikel (Panel-Select) – unabhängig von der
+    // Nutzer-Präferenz in localStorage/Home-Select (A.voiceKey()).
+    voice: null,
+    // true, sobald der Nutzer im Panel explizit umgeschaltet hat: dann darf
+    // die Auto-Erkennung („nur ein Render in der anderen Stimme“) nicht mehr
+    // zurück springen. Wird bei jedem openArticle zurückgesetzt.
+    voiceChosen: false,
     render: null,
     segments: [],
     player: null,
@@ -123,9 +130,9 @@
       return;
     }
     var voice = els.voice.value;
+    // Ausdrückliche Anfrage von der Startseite: das ist die Präferenz für
+    // neue Anfragen (der Artikel übernimmt sie als Startwert).
     A.setVoiceKey(voice);
-    els.abVoice.value = voice;
-    updateAbVoiceHint();
     var oldLabel = els.prepareBtn.textContent;
     els.prepareBtn.disabled = true;
     els.prepareBtn.textContent = "… wird vorbereitet";
@@ -210,9 +217,34 @@
     if (Number(r.duration_sec)) meta.push('<span class="num">' + fmt(r.duration_sec) + "</span>");
     if (Number(r.segment_count)) meta.push('<span class="num">' + Number(r.segment_count) + " Seg.</span>");
     meta.push('<span class="muted">' + esc(relTime(r.updated)) + "</span>");
-    return '<a class="render-item" href="' + link + '">' +
+    var item = '<a class="render-item" href="' + link + '">' +
       '<div class="ri-title">' + esc(title) + "</div>" +
       '<div class="ri-meta">' + meta.join("") + "</div></a>";
+    // Nur fehlgeschlagene Renders dürfen gelöscht werden (PB deleteRule
+    // 'status = "failed"'). Der Button liegt NEBEN dem Link, damit ein Klick
+    // nicht navigiert.
+    if (status === "failed") {
+      return '<div class="render-item-wrap">' + item +
+        '<button type="button" class="ri-del" data-render-id="' + esc(r.id) +
+        '" data-title="' + esc(title) + '" title="Fehlgeschlagenen Render entfernen" ' +
+        'aria-label="Fehlgeschlagenen Render entfernen">🗑</button></div>';
+    }
+    return item;
+  }
+
+  async function deleteRenderFromList(btn) {
+    var id = btn.getAttribute("data-render-id");
+    if (!id) return;
+    btn.disabled = true;
+    try {
+      await A.pbDelete("wiki_renders", id);
+    } catch (e) {
+      A.showError("Eintrag entfernen fehlgeschlagen: " + e.message);
+      btn.disabled = false;
+      return;
+    }
+    state.listHTML = "";
+    loadRenderList(false);
   }
 
   async function loadRenderList(silent) {
@@ -304,6 +336,10 @@
     state.route = { lang: lang, title: title };
     state.info = null;
     state.articleRec = null;
+    // Neuer Artikel = neue Stimmen-Entscheidung: Präferenz als Startwert,
+    // Auto-Erkennung wieder erlaubt.
+    state.voice = A.voiceKey();
+    state.voiceChosen = false;
     state.render = null;
     stopPolling();
     stopPlayer();
@@ -514,7 +550,9 @@
   /* Hörbuch-Status / -Steuerung                                         */
   /* ================================================================== */
   async function loadRenderFlow(info, token) {
-    var voice = A.voiceKey();
+    // Aktive Stimme des Artikels (nicht die Präferenz aus localStorage).
+    var voice = state.voice || A.voiceKey();
+    state.voice = voice;
     els.abVoice.value = voice;
     updateAbVoiceHint();
     try {
@@ -528,9 +566,12 @@
       }
       var render = await A.findRender(artRec.id, voice);
       if (token !== state.token) return;
-      if (!render) {
-        // Gibt es den Render nur in der anderen Stimme? Dann automatisch
-        // dorthin umschalten, statt fälschlich „vorbereiten“ anzubieten.
+      if (!render && !state.voiceChosen) {
+        // Gibt es den Render nur in der anderen Stimme? Dann für DIESEN
+        // Artikel dorthin umschalten, statt fälschlich „vorbereiten“
+        // anzubieten. Die Nutzer-Präferenz (localStorage/Home-Select) bleibt
+        // unangetastet – und sobald der Nutzer im Panel umgeschaltet hat
+        // (state.voiceChosen), findet diese Erkennung nicht mehr statt.
         var picked = null;
         try {
           var others = await A.pbList("wiki_renders", {
@@ -553,10 +594,8 @@
         if (token !== state.token) return;
         if (picked) {
           voice = picked;
-          A.setVoiceKey(picked);
+          state.voice = picked;
           els.abVoice.value = picked;
-          els.voice.value = picked;
-          updateHomeHint();
           updateAbVoiceHint();
         }
       }
@@ -583,7 +622,7 @@
 
   async function applyRender(info, token) {
     var r = state.render;
-    var voice = A.voiceKey();
+    var voice = state.voice || A.voiceKey();
     if (!r) {
       renderPanelPrepare(info, token, voice);
       return;
@@ -742,27 +781,74 @@
   }
 
   async function renderPanelFailed(info, token, r) {
-    var voice = r.voice || A.voiceKey();
-    var canRetry = true;
-    try {
-      var zero = await A.findRevZero(r.article, voice);
-      if (zero) canRetry = false;
-    } catch (e) { /* im Zweifel Button anbieten */ }
-    if (token !== state.token) return;
-    var html = '<p class="err"><b>Fehlgeschlagen:</b> ' + esc(r.error || "Unbekannter Fehler") + "</p>" +
+    var voice = r.voice || state.voice || A.voiceKey();
+    var errText = r.error || "Unbekannter Fehler";
+    var html = '<p class="err"><b>Fehlgeschlagen:</b> ' + esc(errText) + "</p>" +
       '<p class="hint">Stimme: ' + esc(A.voiceLabel(voice)) +
-      (Number(r.attempts) ? " · Versuche: " + Number(r.attempts) : "") + "</p>";
-    if (canRetry) {
-      html += '<div class="ab-actions"><button type="button" class="primary" id="abRetry">↻ Erneut versuchen</button></div>';
-    } else {
-      html += '<p class="hint">Ein neuer Versuch ist erst möglich, wenn dieser Render in PocketBase entfernt wurde.</p>';
-    }
+      (Number(r.attempts) ? " · Versuche: " + Number(r.attempts) : "") + "</p>" +
+      '<div class="ab-actions">' +
+      '<button type="button" class="primary" id="abRetry">↻ Erneut versuchen</button>' +
+      '<button type="button" id="abRemove">🗑 Entfernen</button>' +
+      "</div>";
     setPanelHTML(html);
-    var btn = $("abRetry");
-    if (btn) btn.onclick = function () { prepareCurrent(info, token, voice, btn); };
+    var bRetry = $("abRetry");
+    var bRemove = $("abRemove");
+    if (bRetry) bRetry.onclick = function () { retryFailedRender(info, token, r, voice, bRetry); };
+    if (bRemove) bRemove.onclick = function () { removeFailedRender(info, token, r, bRemove); };
+  }
+
+  // Löscht den failed-Render (PocketBase: deleteRule 'status = "failed"') und
+  // legt danach einen frischen Render (revision 0) für die aktive Stimme an.
+  async function retryFailedRender(info, token, r, voice, btn) {
+    if (btn) { btn.disabled = true; btn.textContent = "… wird neu angelegt"; }
+    try {
+      await A.pbDelete("wiki_renders", r.id);
+    } catch (e) {
+      if (token !== state.token) return;
+      A.showError("Fehlgeschlagenen Render entfernen: " + e.message);
+      setPanelHTML('<p class="err"><b>Fehlgeschlagen:</b> ' + esc(r.error || "Unbekannter Fehler") + "</p>" +
+        '<p class="err">Löschen in PocketBase fehlgeschlagen: ' + esc(e.message) + "</p>" +
+        '<div class="ab-actions"><button type="button" class="primary" id="abRetry">↻ Erneut versuchen</button>' +
+        '<button type="button" id="abRemove">🗑 Entfernen</button></div>');
+      var b2 = $("abRetry");
+      var b3 = $("abRemove");
+      if (b2) b2.onclick = function () { retryFailedRender(info, token, r, voice, b2); };
+      if (b3) b3.onclick = function () { removeFailedRender(info, token, r, b3); };
+      return;
+    }
+    if (token !== state.token) return;
+    state.render = null;
+    await prepareCurrent(info, token, voice, btn);
+  }
+
+  // Nur löschen: danach zeigt das Panel wieder „Als Hörbuch vorbereiten“.
+  async function removeFailedRender(info, token, r, btn) {
+    if (btn) { btn.disabled = true; btn.textContent = "… wird entfernt"; }
+    try {
+      await A.pbDelete("wiki_renders", r.id);
+    } catch (e) {
+      if (token !== state.token) return;
+      A.showError("Render entfernen fehlgeschlagen: " + e.message);
+      setPanelHTML('<p class="err"><b>Fehlgeschlagen:</b> ' + esc(r.error || "Unbekannter Fehler") + "</p>" +
+        '<p class="err">Löschen in PocketBase fehlgeschlagen: ' + esc(e.message) + "</p>" +
+        '<div class="ab-actions"><button type="button" class="primary" id="abRetry">↻ Erneut versuchen</button>' +
+        '<button type="button" id="abRemove">🗑 Entfernen</button></div>');
+      var b2 = $("abRetry");
+      var b3 = $("abRemove");
+      if (b2) b2.onclick = function () { retryFailedRender(info, token, r, state.voice || A.voiceKey(), b2); };
+      if (b3) b3.onclick = function () { removeFailedRender(info, token, r, b3); };
+      return;
+    }
+    if (token !== state.token) return;
+    state.render = null;
+    state.segments = [];
+    await loadRenderFlow(info, token);
   }
 
   async function prepareCurrent(info, token, voice, btn) {
+    // Maßgeblich ist immer die aktive Artikel-Stimme (state.voice), nicht die
+    // Präferenz aus localStorage.
+    voice = voice || state.voice || A.voiceKey();
     if (btn) { btn.disabled = true; btn.textContent = "… wird angelegt"; }
     try {
       var artRec = await A.upsertArticle({
@@ -797,9 +883,11 @@
 
   function onArticleVoiceChange() {
     var v = els.abVoice.value;
-    els.voice.value = v;
-    A.setVoiceKey(v);
-    updateHomeHint();
+    // Explizite Wahl im Panel: gilt für diesen Artikel (state.voice) und
+    // sperrt die Auto-Erkennung. Die Nutzer-Präferenz für neue Anfragen
+    // (localStorage / Home-Select) bleibt unverändert.
+    state.voice = v;
+    state.voiceChosen = true;
     updateAbVoiceHint();
     if (!state.info) return;
     stopPolling();
@@ -871,11 +959,19 @@
 
     els.form.addEventListener("submit", onHomeSubmit);
     els.refreshList.addEventListener("click", function () { loadRenderList(false); });
+    els.renderList.addEventListener("click", function (ev) {
+      var btn = ev.target && ev.target.closest ? ev.target.closest(".ri-del") : null;
+      if (!btn) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      deleteRenderFromList(btn);
+    });
     els.abToggle.addEventListener("click", togglePanel);
     els.abVoice.addEventListener("change", onArticleVoiceChange);
     els.voice.addEventListener("change", function () {
+      // Präferenz für neue Anfragen – die Artikel-Stimme bleibt davon
+      // unberührt (sie wird pro Artikel in state.voice gehalten).
       A.setVoiceKey(els.voice.value);
-      els.abVoice.value = els.voice.value;
       updateHomeHint();
       updateAbVoiceHint();
     });

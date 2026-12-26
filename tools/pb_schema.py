@@ -118,7 +118,11 @@ renders = upsert({
     ],
     "indexes": ["CREATE UNIQUE INDEX `idx_wiki_renders_unique` ON `wiki_renders` (`article`, `revision`, `voice`)",
                 "CREATE INDEX `idx_wiki_renders_status` ON `wiki_renders` (`status`, `priority`)"],
-    "listRule": "", "viewRule": "", "createRule": "", "updateRule": None, "deleteRule": None,
+    "listRule": "", "viewRule": "", "createRule": "", "updateRule": None,
+    # Clients dürfen nur fehlgeschlagene Renders aufräumen (Status bleibt
+    # serverseitig unveränderlich, weil updateRule None ist). Die Segmente
+    # hängen per cascadeDelete am Render und werden mitgelöscht.
+    "deleteRule": 'status = "failed"',
 })
 
 segments = upsert({
