@@ -12,10 +12,10 @@ in PocketBase ab.
 | `wiki_audio/pb.py` | PocketBase-Client (Admin-Login mit Token-Cache, list/get/create/update, Multipart-Upload) |
 | `wiki_audio/wiki.py` | Ziel-URL parsen, Seite auflösen (`action=query`), HTML holen (`action=parse`), `extract_sections()` |
 | `wiki_audio/clean.py` | `normalize()` für TTS: Fußnoten, IPA, Abkürzungen, Einheiten, Jahreszahlen, Gedankenstriche |
-| `wiki_audio/chunking.py` | Sätze bündeln zu Chunks ≤ 700 Zeichen, nie mitten im Satz |
-| `wiki_audio/tts.py` | `synthesize()` gegen LocalAI (`/v1/audio/speech`), `probe_duration()` via ffprobe |
+| `wiki_audio/chunking.py` | Sätze bündeln zu Chunks ≤ 700 Zeichen, nie mitten im Satz; datums-/abkürzungssicher (`am 5. Januar 1946`, `3.5`, `z. B.`) |
+| `wiki_audio/tts.py` | `synthesize()` gegen LocalAI (`/v1/audio/speech`), `probe_duration()` via ffprobe, `is_suspicious()`/`synthesize_guarded()` (Derail-Guard) |
 | `wiki_audio/worker.py` | Poll-Loop: Jobs leasen, Rendern, Resume-fähig, Fehler → `queued`/`failed` |
-| `wiki_audio/cli.py` | `sections`, `render`, `enqueue` |
+| `wiki_audio/cli.py` | `sections`, `render`, `enqueue`, `repair` |
 
 ## Setup
 
@@ -51,6 +51,9 @@ Umgebungsvariablen überschreiben die Datei. Optionale Zusatz-Knöpfe:
 # Lokaler TTS-Spike ohne PocketBase -> /tmp/spike/000.mp3 ... + report.json
 .venv/bin/python -m wiki_audio.cli render "https://de.wikipedia.org/wiki/Kaffee" \
     --preset qualitaet --out /tmp/spike --section 0 --max-segments 1
+
+# Verdächtige Segmente eines Renders in-place neu synthetisieren
+.venv/bin/python -m wiki_audio.cli repair or55mq3zsl5ujh9 [--dry-run]
 ```
 
 LocalAI ist CPU-only und darf **nicht** parallel angefragt werden – der Worker
@@ -64,6 +67,17 @@ und Audio-Datei, wird es übersprungen. Nach Fehlern wird der Render bis
 RETRY_DELAY`, damit ein kaputter Backend nicht alle Versuche in Sekunden
 verbrennt), danach auf `failed`. Unbekannte Stimmen (`voice` nicht in `PRESETS`)
 gehen sofort auf `failed` mit `error="unknown voice: ..."`.
+
+TTS-Derails: Das Qualitätsmodell entgleist sporadisch (~2 % der Requests) und
+läuft in ein hartes Limit von 163,896 s Audio pro ~650-Zeichen-Chunk
+(`duration/chars` ≈ 0,25 statt normal ≈ 0,062). Nach jeder Synthese prüft
+`tts.is_suspicious()` (Ratio > 0,11 bei `chars >= 80` oder `duration > 120 s`);
+verdächtige Segmente werden bis zu 2× mit demselben Text wiederholt, danach mit
+`suspect=true` (+ `synth_attempts`) gespeichert und als ERROR geloggt. Der
+Resume-Pfad überspringt `suspect`-Segmente nicht, sondern synthetisiert sie neu.
+`cli repair <render_id>` findet solche Segmente (Flag oder Ratio), erzeugt sie
+mit der Voice des Renders neu und aktualisiert Render-Summe/`segment_count`;
+ein zweiter Lauf meldet „nichts zu tun“.
 
 Schema-Hinweis: PocketBase behandelt die Zahl `0` als „leer“, deshalb dürfen
 `wiki_segments.idx`/`section_idx` **nicht** `required` sein – sonst lässt sich

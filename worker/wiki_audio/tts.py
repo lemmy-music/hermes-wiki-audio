@@ -6,6 +6,7 @@ import json
 import logging
 import subprocess
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 
 import httpx
@@ -19,6 +20,80 @@ FFPROBE = "/usr/bin/ffprobe"
 
 class TTSError(Exception):
     """Raised when LocalAI refuses or fails a synthesis request."""
+
+
+@dataclass
+class SynthResult:
+    """Outcome of a guarded synthesis (audio + metrics + attempt count)."""
+
+    audio: bytes
+    duration: float
+    chars: int
+    attempts: int
+    suspect: bool
+
+    @property
+    def ratio(self) -> float:
+        return self.duration / self.chars if self.chars else 0.0
+
+
+def is_suspicious(duration: float, chars: int) -> bool:
+    """True if a synthesised segment looks like a TTS derail.
+
+    Healthy audio is ~0.06 s per character.  The quality model sometimes runs
+    into a hard 163.896 s limit (~0.25 s/char) or produces absurdly long audio;
+    both are caught here.  Very short chunks are exempt from the ratio test
+    because fixed overhead (leading/trailing silence) skews it.
+    """
+    if duration <= 0:
+        return False
+    if duration > config.SUSPECT_MAX_DURATION:
+        return True
+    if chars >= config.SUSPECT_MIN_CHARS and (duration / chars) > config.SUSPECT_RATIO:
+        return True
+    return False
+
+
+def synthesize_guarded(
+    model: str,
+    voice: str | None,
+    text: str,
+    lang: str | None = None,
+    idx: int | None = None,
+    max_attempts: int | None = None,
+) -> SynthResult:
+    """Synthesise ``text`` and retry (same text) while the result looks derailed.
+
+    Up to ``max_attempts`` (default ``config.SYNTH_ATTEMPTS``) requests are made;
+    every retry is logged with idx/ratio/attempt.  If the last attempt is still
+    suspicious the segment is returned with ``suspect=True`` (the caller stores
+    the flag so ``cli repair`` can pick it up later).
+    """
+    chars = len(text)
+    attempts_allowed = max(max_attempts or config.SYNTH_ATTEMPTS, 1)
+    result: SynthResult | None = None
+    for attempt in range(1, attempts_allowed + 1):
+        audio = synthesize(model, voice, text, lang)
+        duration = probe_duration(audio)
+        suspect = is_suspicious(duration, chars)
+        result = SynthResult(audio, duration, chars, attempt, suspect)
+        if not suspect:
+            return result
+        log.warning(
+            "segment %s attempt %d/%d derailed: %.3fs audio for %d chars (ratio %.3f)",
+            idx if idx is not None else "?", attempt, attempts_allowed, duration, chars,
+            result.ratio,
+        )
+        if attempt < attempts_allowed:
+            log.info("segment %s: retrying synthesis (attempt %d/%d)", idx, attempt + 1,
+                     attempts_allowed)
+    assert result is not None
+    log.error(
+        "segment %s still suspicious after %d attempts: %.3fs for %d chars (ratio %.3f) "
+        "- stored with suspect=true",
+        idx if idx is not None else "?", result.attempts, result.duration, chars, result.ratio,
+    )
+    return result
 
 
 def synthesize(

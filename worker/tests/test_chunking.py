@@ -45,6 +45,103 @@ def test_split_sentences_empty():
     assert chunking.split_sentences("   ") == []
 
 
+def test_split_sentences_does_not_split_german_date():
+    """A day-month date must never be torn apart ("... am 5. Januar 1946")."""
+    text = (
+        "Die Verhandlungen mündeten in der Anerkennung der Unabhängigkeit "
+        "durch die Republik China am 5. Januar 1946 mündeten. "
+        "Am 16. Oktober 1949 erkannte auch die Volksrepublik China die Mongolei an."
+    )
+    sentences = chunking.split_sentences(text)
+    assert len(sentences) == 2
+    assert sentences[0].endswith("am 5. Januar 1946 mündeten.")
+    assert sentences[1].startswith("Am 16. Oktober 1949")
+    assert all(not s.endswith(" 5.") for s in sentences)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Am 1. Mai 1990 war es soweit.",
+        "Der 3. Oktober ist ein Feiertag.",
+        "Das Treffen war am 21. Juni.",
+        "On 4. July 1776 the declaration was signed.",
+    ],
+)
+def test_split_sentences_keeps_dates_together(text):
+    assert chunking.split_sentences(text) == [text]
+
+
+def test_split_sentences_keeps_non_month_dates_together():
+    """1-digit day followed by more text: not a sentence boundary."""
+    text = "Der Vertrag vom 5. und 6. August wurde unterschrieben."
+    assert chunking.split_sentences(text) == [text]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Das waren 3.5 Millionen.",
+        "Der Wert liegt bei 12.75 Prozent der Bevölkerung.",
+        "Es waren 3. 5 Millionen im Umlauf.",
+    ],
+)
+def test_split_sentences_never_splits_decimals(text):
+    assert chunking.split_sentences(text) == [text]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Das ist z. B. so.",
+        "Wir gehen, d. h. wir fahren.",
+        "Einige, u. a. auch er, kamen.",
+        "Siehe vgl. Abs. 3 und Art. 5.",
+        "Ca. 5 km sind es bis St. Gallen.",
+        "Prof. Dr. Meier hielt den Vortrag.",
+        "Die Auflage betrug 2 Mio. Stück bzw. 3 Mrd. Euro.",
+        "Das 19. Jh. war bewegend, usw. und so fort.",
+        "Die Nr. 5 ist die letzte, etc. und Schluss.",
+    ],
+)
+def test_split_sentences_keeps_abbreviation_forms(text):
+    assert chunking.split_sentences(text) == [text]
+
+
+def test_split_sentences_keeps_abbreviation_then_normal_sentence_end():
+    text = "Das ist z. B. so. Und weiter geht es."
+    assert chunking.split_sentences(text) == ["Das ist z. B. so.", "Und weiter geht es."]
+
+
+def test_split_sentences_keeps_year_sentence_glued():
+    """A dot after a year is a date, not a sentence end ("im Jahr 1990.")."""
+    assert chunking.split_sentences("Das war im Jahr 1990. Danach kam der Umbruch.") == [
+        "Das war im Jahr 1990. Danach kam der Umbruch."
+    ]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Zu Beginn des 20. Jahrhunderts kam es zur Krise.",
+        "Im 18. Jahrhundert änderte sich vieles.",
+        "Am 16. November wurde der Vertrag verlängert.",
+        "Das Kapitel 3. endet hier nicht.",
+    ],
+)
+def test_split_sentences_keeps_ordinal_phrases_together(text):
+    assert chunking.split_sentences(text) == [text]
+
+
+def test_split_sentences_still_splits_normal_boundaries():
+    text = "Am 5. Januar 1946 mündeten sie. Am 16. Oktober 1949 war es soweit. Ende!"
+    assert chunking.split_sentences(text) == [
+        "Am 5. Januar 1946 mündeten sie.",
+        "Am 16. Oktober 1949 war es soweit.",
+        "Ende!",
+    ]
+
+
 # --------------------------------------------------------------------------- #
 # chunk_paragraph
 # --------------------------------------------------------------------------- #
@@ -148,6 +245,26 @@ def test_chunk_section_text_multiple_paragraphs():
     chunks = chunking.chunk_section_text(text, MAX, "de")
     assert len(chunks) == 1
     assert "Absatz eins" in chunks[0] and "Absatz zwei" in chunks[0]
+
+
+def test_chunk_section_text_never_exceeds_limit_with_dates():
+    """Long section full of dates: chunks stay <= CHUNK_CHARS, dates intact."""
+    sentence = (
+        "Die Verhandlungen zwischen den Regierungen mündeten am 5. Januar 1946 "
+        "in der Anerkennung der Unabhängigkeit, am 16. Oktober 1949 folgte die "
+        "Volksrepublik China mit einer eigenen Erklärung, und am 1. Mai 1950 "
+        "wurde der Vertrag in Moskau unterzeichnet und ratifiziert."
+    )
+    text = " ".join([sentence] * 20)
+    chunks = chunking.chunk_section_text(text, MAX, "de")
+    assert len(chunks) > 1
+    assert all(len(c) <= MAX for c in chunks)
+    # no chunk may end in the middle of a date ("... am 5.")
+    assert all(not c.rstrip().endswith(("5.", "16.", "1.")) for c in chunks)
+    # every date phrase survived as one unit, nothing was lost
+    joined = " ".join(chunks)
+    assert joined.count("Januar") == 20 and joined.count("Oktober") == 20
+    assert joined.count("Mai") == 20
 
 
 # --------------------------------------------------------------------------- #

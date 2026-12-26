@@ -29,6 +29,11 @@ def select(name, values, required=False):
             "presentable": False, "values": values, "maxSelect": 1, "minSelect": 0, "max": None}
 
 
+def boolean(name, required=False):
+    return {"name": name, "type": "bool", "required": required, "system": False, "hidden": False,
+            "presentable": False}
+
+
 def relation(name, coll_id, required=False):
     return {"name": name, "type": "relation", "required": required, "system": False, "hidden": False,
             "presentable": False, "collectionId": coll_id, "cascadeDelete": True, "minSelect": 0, "maxSelect": 1}
@@ -139,6 +144,11 @@ segments = upsert({
         file_field("audio"),
         number("duration_sec", only_int=False),
         number("chars"),
+        # TTS derail guard: suspect=true when the audio length looks wrong
+        # (ratio > 0.11 or > 120 s, see worker/wiki_audio/tts.py);
+        # synth_attempts counts the synthesis attempts needed for this text.
+        boolean("suspect"),
+        number("synth_attempts"),
         autodate("created"),
         autodate("updated", on_update=True),
     ],

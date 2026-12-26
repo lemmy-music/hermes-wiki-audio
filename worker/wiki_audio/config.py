@@ -86,6 +86,16 @@ PROGRESS_EVERY = get_int("PROGRESS_EVERY", 5)
 # Attempts before a render is marked "failed" instead of re-queued.
 MAX_ATTEMPTS = get_int("MAX_ATTEMPTS", 3)
 
+# --- TTS derail guard -------------------------------------------------------
+# The quality model occasionally derails and runs into a hard limit of
+# ~163.9 s of audio for a single ~650 char chunk (ratio ~0.25 instead of the
+# normal ~0.062).  Anything above these thresholds is re-synthesised.
+SUSPECT_RATIO = get_float("SUSPECT_RATIO", 0.11)
+SUSPECT_MAX_DURATION = get_float("SUSPECT_MAX_DURATION", 120.0)
+SUSPECT_MIN_CHARS = get_int("SUSPECT_MIN_CHARS", 80)
+# Total synthesis attempts per segment (1 + 2 retries) before giving up.
+SYNTH_ATTEMPTS = get_int("SYNTH_ATTEMPTS", 3)
+
 # Voice presets: "voice" is only sent when the model supports it.
 PRESETS: dict[str, dict[str, str]] = {
     "qualitaet": {

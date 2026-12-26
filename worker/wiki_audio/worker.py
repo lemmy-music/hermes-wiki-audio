@@ -139,8 +139,13 @@ def process_render(client: pb.PBClient, render: dict) -> dict:
     duration_sum = 0.0
     for seg in plan:
         existing = client.first("wiki_segments", f'render="{rid}" && idx={seg.idx}')
-        if existing and existing.get("text_hash") == seg.text_hash and existing.get("audio"):
-            # Resume: identical text and audio already stored.
+        if (
+            existing
+            and existing.get("text_hash") == seg.text_hash
+            and existing.get("audio")
+            and not existing.get("suspect")
+        ):
+            # Resume: identical text, audio stored and not flagged as a derail.
             done += 1
             done_chars += int(existing.get("chars") or len(seg.text))
             duration_sum += float(existing.get("duration_sec") or 0.0)
@@ -148,13 +153,14 @@ def process_render(client: pb.PBClient, render: dict) -> dict:
             continue
 
         seg_started = time.time()
-        audio = tts.synthesize(
+        synth = tts.synthesize_guarded(
             model=preset["model"],
             voice=preset.get("voice"),
             text=seg.text,
             lang=lang,
+            idx=seg.idx,
         )
-        duration = tts.probe_duration(audio)
+        audio, duration = synth.audio, synth.duration
         fields = {
             "render": rid,
             "idx": seg.idx,
@@ -164,6 +170,8 @@ def process_render(client: pb.PBClient, render: dict) -> dict:
             "text_hash": seg.text_hash,
             "duration_sec": round(duration, 3),
             "chars": len(seg.text),
+            "suspect": synth.suspect,
+            "synth_attempts": synth.attempts,
         }
         filename = f"{seg.idx:03d}.mp3"
         if existing:
@@ -175,8 +183,9 @@ def process_render(client: pb.PBClient, render: dict) -> dict:
         done_chars += len(seg.text)
         duration_sum += duration
         log.info(
-            "[%s %d/%d] segment %d (%d chars) -> %.1fs audio in %.1fs",
-            rid[:6], done, len(plan), seg.idx, len(seg.text), duration, time.time() - seg_started,
+            "[%s %d/%d] segment %d (%d chars) -> %.1fs audio (ratio %.3f, %d attempt(s)%s) in %.1fs",
+            rid[:6], done, len(plan), seg.idx, len(seg.text), duration, synth.ratio,
+            synth.attempts, ", SUSPECT" if synth.suspect else "", time.time() - seg_started,
         )
 
         if done % max(config.PROGRESS_EVERY, 1) == 0:
