@@ -573,20 +573,25 @@
         // anzubieten. Die Nutzer-Präferenz (localStorage/Home-Select) bleibt
         // unangetastet – und sobald der Nutzer im Panel umgeschaltet hat
         // (state.voiceChosen), findet diese Erkennung nicht mehr statt.
+        // Existiert die Präferenz-Stimme gar nicht, aber der Artikel hat
+        // Renders in mehreren Stimmen, gewinnt „qualitaet" (Tie-Break).
         var picked = null;
         try {
           var others = await A.pbList("wiki_renders", {
             filter: 'article="' + artRec.id + '"',
             sort: "-updated",
-            perPage: 10,
+            perPage: 20,
           });
           if (token !== state.token) return;
           var items = (others && others.items) || [];
           var voices = {};
           items.forEach(function (r) { if (r.voice) voices[r.voice] = true; });
           var keys = Object.keys(voices);
-          if (keys.length === 1 && keys[0] !== voice) {
-            picked = keys[0];
+          if (keys.length && keys.indexOf(voice) === -1) {
+            if (keys.indexOf("qualitaet") !== -1) picked = "qualitaet";
+            else if (keys.length === 1) picked = keys[0];
+          }
+          if (picked) {
             for (var i = 0; i < items.length; i++) {
               if (items[i].voice === picked) { render = items[i]; break; }
             }
@@ -1097,6 +1102,19 @@
   /* Init                                                                */
   /* ================================================================== */
   function init() {
+    // Einmalige Migration: ein früherer Bug der Auto-Umschaltung hat
+    // „schnell" in die Nutzer-Präferenz geschrieben.  Ohne Flag setzen wir
+    // die Präferenz einmalig auf Qualität zurück; danach zählt jede bewusste
+    // Wahl im Home-Select wieder normal.
+    try {
+      if (!localStorage.getItem("wiki_voice_migrated_v1")) {
+        if (localStorage.getItem("wiki_audio_voice") !== "qualitaet") {
+          localStorage.setItem("wiki_audio_voice", "qualitaet");
+        }
+        localStorage.setItem("wiki_voice_migrated_v1", "1");
+      }
+    } catch (e) { /* egal (Private Mode / Storage gesperrt) */ }
+
     var v = A.voiceKey();
     if (!Array.prototype.some.call(els.voice.options, function (o) { return o.value === v; })) v = "qualitaet";
     els.voice.value = v;

@@ -11,7 +11,7 @@ in PocketBase ab.
 | `wiki_audio/config.py` | `.env` aus dem Repo-Root (eigener Parser, Env-Variablen haben Vorrang), Presets `qualitaet`/`schnell` |
 | `wiki_audio/pb.py` | PocketBase-Client (Admin-Login mit Token-Cache, list/get/create/update, Multipart-Upload) |
 | `wiki_audio/wiki.py` | Ziel-URL parsen, Seite auflösen (`action=query`), HTML holen (`action=parse`), `extract_sections()` |
-| `wiki_audio/clean.py` | `normalize()` für TTS: Fußnoten, IPA, Abkürzungen, Einheiten, Jahreszahlen, Gedankenstriche |
+| `wiki_audio/clean.py` | `normalize()` für TTS: Fußnoten, IPA, Abkürzungen, Einheiten, **alle** Zahlen ausgeschrieben (Jahre 1100–2099 im Jahres-Stil, Dezimalkomma, Tausenderpunkte, Ordinalzahlen), Gedankenstriche |
 | `wiki_audio/chunking.py` | Sätze bündeln zu Chunks ≤ 700 Zeichen, nie mitten im Satz; datums-/abkürzungssicher (`am 5. Januar 1946`, `3.5`, `z. B.`) |
 | `wiki_audio/tts.py` | `synthesize()` gegen LocalAI (`/v1/audio/speech`), `probe_duration()` via ffprobe, `is_suspicious()`/`synthesize_guarded()` (Derail-Guard) |
 | `wiki_audio/worker.py` | Poll-Loop: Jobs leasen, Rendern, Resume-fähig, Fehler → `queued`/`failed`; zusätzlich `wiki_rerenders` (Kapitel in-place neu synthetisieren) |

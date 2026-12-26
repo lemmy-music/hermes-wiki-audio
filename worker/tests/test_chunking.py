@@ -237,7 +237,7 @@ def test_chunk_paragraphs_empty():
 def test_chunk_section_text_normalises():
     text = "Kaffee z. B. 1999[1] (ca. 5 km²)."
     chunks = chunking.chunk_section_text(text, MAX, "de")
-    assert chunks == ["Kaffee zum Beispiel neunzehnhundertneunundneunzig (circa 5 Quadratkilometer)."]
+    assert chunks == ["Kaffee zum Beispiel neunzehnhundertneunundneunzig (circa fünf Quadratkilometer)."]
 
 
 def test_chunk_section_text_multiple_paragraphs():
