@@ -30,6 +30,7 @@
     abToggle: $("abToggle"),
     abBadge: $("abBadge"),
     abVoice: $("abVoice"),
+    abVoiceHint: $("abVoiceHint"),
     abBody: $("abBody"),
     content: $("content"),
     player: $("player"),
@@ -124,6 +125,7 @@
     var voice = els.voice.value;
     A.setVoiceKey(voice);
     els.abVoice.value = voice;
+    updateAbVoiceHint();
     var oldLabel = els.prepareBtn.textContent;
     els.prepareBtn.disabled = true;
     els.prepareBtn.textContent = "… wird vorbereitet";
@@ -229,7 +231,10 @@
     var html = items.length
       ? items.map(renderItemHTML).join("")
       : '<p class="muted">Noch keine Hörbücher. Oben einen Artikel eingeben und „Als Hörbuch vorbereiten“ antippen.</p>';
-    if (html !== state.listHTML) {
+    // Beim sichtbaren (nicht-silent) Laden immer schreiben: oben wurde der
+    // Platzhalter „lade …“ gesetzt, der sonst stehen bleibt, wenn das HTML
+    // identisch mit dem letzten Stand ist (z. B. nach Zurück-Navigation).
+    if (!silent || html !== state.listHTML) {
       els.renderList.innerHTML = html;
       state.listHTML = html;
     }
@@ -511,6 +516,7 @@
   async function loadRenderFlow(info, token) {
     var voice = A.voiceKey();
     els.abVoice.value = voice;
+    updateAbVoiceHint();
     try {
       var artRec = await A.findArticle(info.lang, info.pageId);
       if (token !== state.token) return;
@@ -522,6 +528,38 @@
       }
       var render = await A.findRender(artRec.id, voice);
       if (token !== state.token) return;
+      if (!render) {
+        // Gibt es den Render nur in der anderen Stimme? Dann automatisch
+        // dorthin umschalten, statt fälschlich „vorbereiten“ anzubieten.
+        var picked = null;
+        try {
+          var others = await A.pbList("wiki_renders", {
+            filter: 'article="' + artRec.id + '"',
+            sort: "-updated",
+            perPage: 10,
+          });
+          if (token !== state.token) return;
+          var items = (others && others.items) || [];
+          var voices = {};
+          items.forEach(function (r) { if (r.voice) voices[r.voice] = true; });
+          var keys = Object.keys(voices);
+          if (keys.length === 1 && keys[0] !== voice) {
+            picked = keys[0];
+            for (var i = 0; i < items.length; i++) {
+              if (items[i].voice === picked) { render = items[i]; break; }
+            }
+          }
+        } catch (e) { /* Auto-Umschalten ist nur ein Komfort-Feature */ }
+        if (token !== state.token) return;
+        if (picked) {
+          voice = picked;
+          A.setVoiceKey(picked);
+          els.abVoice.value = picked;
+          els.voice.value = picked;
+          updateHomeHint();
+          updateAbVoiceHint();
+        }
+      }
       state.render = render;
       await applyRender(info, token);
     } catch (e) {
@@ -533,6 +571,14 @@
       var b = $("abReload");
       if (b) b.onclick = function () { loadRenderFlow(info, token); };
     }
+  }
+
+  function updateAbVoiceHint() {
+    if (!els.abVoiceHint) return;
+    var v = els.abVoice ? els.abVoice.value : A.voiceKey();
+    els.abVoiceHint.textContent = v === "qualitaet"
+      ? "Qualität (Erzähler) – 1–3 h auf CPU"
+      : "Schnell (Piper) – Sekunden bis Minuten";
   }
 
   async function applyRender(info, token) {
@@ -636,7 +682,7 @@
       : "Schnell (Piper) erzeugt das Hörbuch in Sekunden bis wenigen Minuten.";
     setPanelHTML(
       '<p class="hint">Für diesen Artikel gibt es noch kein Hörbuch mit <b>' + esc(A.voiceLabel(voice)) + "</b>.</p>" +
-      '<div class="ab-actions"><button type="button" class="primary big" id="abPrepare">▶ Als Hörbuch vorbereiten</button></div>' +
+      '<div class="ab-actions"><button type="button" class="primary big ab-prepare" id="abPrepare">▶ Als Hörbuch vorbereiten</button></div>' +
       '<p class="hint">' + esc(hint) + "</p>"
     );
     var btn = $("abPrepare");
@@ -754,6 +800,7 @@
     els.voice.value = v;
     A.setVoiceKey(v);
     updateHomeHint();
+    updateAbVoiceHint();
     if (!state.info) return;
     stopPolling();
     stopPlayer();
@@ -830,11 +877,13 @@
       A.setVoiceKey(els.voice.value);
       els.abVoice.value = els.voice.value;
       updateHomeHint();
+      updateAbVoiceHint();
     });
     var statusLine = $("statusLine");
     if (statusLine) statusLine.addEventListener("click", A.hideStatus);
 
     updateHomeHint();
+    updateAbVoiceHint();
     window.addEventListener("hashchange", route);
     route();
   }

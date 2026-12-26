@@ -205,6 +205,40 @@ label { display: block; font-size: 12px; color: var(--muted); margin: 0 0 4px; }
   font-weight: 600;
 }
 .ab-head select { width: auto; min-height: 36px; padding: 4px 8px; font-size: 13px; margin-left: auto; }
+/* Stimmenwahl im Panel: deutlich sichtbar, eigene Zeile */
+.ab-voice { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.ab-voice label {
+  margin: 0;
+  flex: 0 0 auto;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg);
+}
+.ab-voice select {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 10px;
+  font-size: 15px;
+}
+.ab-voice-hint { margin: 6px 0 0; font-size: 12px; }
+.ab-panel.collapsed .ab-voice,
+.ab-panel.collapsed .ab-voice-hint { display: none; }
+/* Primäre Aktion „Als Hörbuch vorbereiten“: groß, volle Breite, klar blau */
+.ab-actions button.ab-prepare {
+  flex: 1 1 100%;
+  width: 100%;
+  min-height: 48px;
+  padding: 14px 18px;
+  font-size: 17px;
+  font-weight: 700;
+  color: #fff;
+  background: #2d5ba8;
+  border-color: #3d70c4;
+  box-shadow: 0 2px 10px rgba(45, 91, 168, .45);
+}
+.ab-actions button.ab-prepare:hover { background: #3769bd; }
 .ab-toggle {
   min-height: 36px;
   width: 36px;

@@ -73,11 +73,15 @@
       <button id="abToggle" class="ab-toggle" type="button" aria-expanded="true" aria-label="Hörbuch-Bereich ein-/ausklappen">⌃</button>
       <strong>Hörbuch</strong>
       <span id="abBadge" class="badge">–</span>
+    </div>
+    <div class="ab-voice">
+      <label for="abVoice">Stimme:</label>
       <select id="abVoice" aria-label="Stimme">
-        <option value="qualitaet">Qualität</option>
-        <option value="schnell">Schnell</option>
+        <option value="qualitaet">Qualität (Erzähler)</option>
+        <option value="schnell">Schnell (Piper)</option>
       </select>
     </div>
+    <p id="abVoiceHint" class="hint ab-voice-hint"></p>
     <div id="abBody" class="ab-body"></div>
   </section>
 
