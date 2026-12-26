@@ -921,12 +921,20 @@
         fwd: $("plFwd"),
         chaptersBtn: $("plChaptersBtn"),
         chapters: $("plChapters"),
+        speed: $("plSpeed"),
+        sleep: $("plSleep"),
+        sleepMenu: $("plSleepMenu"),
         notice: $("plNotice"),
         noticeText: $("plNoticeText"),
         restart: $("plRestart"),
       },
       onError: function (msg) { A.showError(msg); },
     });
+    /* Player-Instanz global zugänglich machen (z. B. für Timer-API in
+     * Tests/Konsole: WikiPlayer.startSleepTimer(...)). Der Konstruktor
+     * liegt unter window.WikiPlayerClass. */
+    window.WikiPlayerClass = window.WikiPlayerClass || window.WikiPlayer;
+    window.WikiPlayer = p;
     p.slideToPlayer = function () {
       if (els.player && els.player.scrollIntoView) {
         try { els.player.scrollIntoView({ block: "nearest" }); } catch (e) { /* egal */ }

@@ -114,6 +114,22 @@
       <button id="plFwd" type="button" title="15 Sekunden vor" aria-label="15 Sekunden vor">+15</button>
       <button id="plNext" type="button" title="Nächstes Segment" aria-label="Nächstes Segment">⏭</button>
     </div>
+    <div class="pl-aux">
+      <button id="plSpeed" type="button" title="Wiedergabegeschwindigkeit" aria-label="Wiedergabegeschwindigkeit 1× – tippen zum Ändern">1×</button>
+      <div class="pl-sleep-wrap">
+        <button id="plSleep" type="button" title="Sleep-Timer" aria-label="Sleep-Timer" aria-haspopup="true" aria-expanded="false">⏱</button>
+        <div id="plSleepMenu" class="pl-sleep-menu" role="menu" aria-label="Sleep-Timer" hidden>
+          <span class="pl-sleep-head">Sleep-Timer</span>
+          <div class="pl-sleep-opts">
+            <button type="button" role="menuitem" data-min="15">15 Min</button>
+            <button type="button" role="menuitem" data-min="30">30 Min</button>
+            <button type="button" role="menuitem" data-min="45">45 Min</button>
+            <button type="button" role="menuitem" data-min="60">60 Min</button>
+            <button type="button" role="menuitem" data-min="0" class="pl-sleep-off">Aus</button>
+          </div>
+        </div>
+      </div>
+    </div>
     <div class="pl-total muted" id="plTotal"></div>
     <div class="pl-chapters" id="plChapters" hidden></div>
     <audio id="plAudio" preload="metadata"></audio>

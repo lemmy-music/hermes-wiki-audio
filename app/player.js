@@ -21,8 +21,15 @@
     this.totalCache = 0;
     this.saveAt = 0;
     this.seekLock = 0;
+    this.speed = 1;
+    this._sleep = null;
+    this._sleepMenuOpen = false;
     this._bind();
+    this.setSpeed(this.readSpeed(), false);
   }
+
+  /* Wiedergabegeschwindigkeiten in Zykel-Reihenfolge (Start 1). */
+  var SPEED_STEPS = [0.75, 1, 1.25, 1.5, 1.75, 2];
 
   /* ------------------------------------------------------------------ */
   /* Events                                                              */
@@ -33,6 +40,7 @@
     var ui = this.ui;
 
     a.addEventListener("loadedmetadata", function () {
+      self.applySpeed(self.speed);
       if (self.pendingSeek != null) {
         var t = self.pendingSeek;
         self.pendingSeek = null;
@@ -66,6 +74,33 @@
     ui.next.addEventListener("click", function () { self.next(); });
     ui.back.addEventListener("click", function () { self.seekBy(-15); });
     ui.fwd.addEventListener("click", function () { self.seekBy(15); });
+    if (ui.speed) ui.speed.addEventListener("click", function () { self.cycleSpeed(); });
+    if (ui.sleep) {
+      ui.sleep.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        self.toggleSleepMenu();
+      });
+    }
+    if (ui.sleepMenu) {
+      ui.sleepMenu.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        var btn = ev.target && ev.target.closest ? ev.target.closest("[data-min]") : null;
+        if (!btn) return;
+        var min = Number(btn.dataset.min);
+        self.closeSleepMenu();
+        if (min > 0) self.startSleepTimer(min);
+        else self.cancelSleepTimer();
+      });
+    }
+    document.addEventListener("click", function (ev) {
+      if (!self._sleepMenuOpen) return;
+      if (ui.sleep && ev.target && ui.sleep.contains && ui.sleep.contains(ev.target)) return;
+      if (ui.sleepMenu && ev.target && ui.sleepMenu.contains && ui.sleepMenu.contains(ev.target)) return;
+      self.closeSleepMenu();
+    });
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape" && self._sleepMenuOpen) self.closeSleepMenu();
+    });
     ui.seek.addEventListener("input", function () {
       var d = a.duration;
       self.seekLock = Date.now() + 800;
@@ -116,6 +151,8 @@
   };
 
   WikiPlayer.prototype.reset = function () {
+    this.cancelSleepTimer();
+    this.closeSleepMenu();
     try { this.audio.pause(); } catch (e) { /* egal */ }
     try {
       this.audio.removeAttribute("src");
@@ -184,6 +221,9 @@
     this.loadedId = seg.id;
     this.audio.src = seg.url;
     try { this.audio.load(); } catch (e) { /* egal */ }
+    // playbackRate kann beim src-/load()-Wechsel zurückgesetzt werden ->
+    // gespeicherte Rate nach jedem Segmentwechsel erneut anwenden.
+    this.applySpeed(this.speed);
     this.updateMediaSession();
     this.updateUI();
     if (autoplay) this.play();
@@ -262,6 +302,7 @@
   WikiPlayer.prototype.toggleChapters = function () {
     var el = this.ui.chapters;
     if (!el) return;
+    this.closeSleepMenu();
     el.hidden = !el.hidden;
     this.ui.chaptersBtn.classList.toggle("active", !el.hidden);
     if (!el.hidden) this.updateChapterHighlight();
@@ -272,6 +313,227 @@
     if (!el) return;
     el.hidden = true;
     this.ui.chaptersBtn.classList.remove("active");
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* Wiedergabegeschwindigkeit                                           */
+  /* ------------------------------------------------------------------ */
+  WikiPlayer.prototype.speedKey = function () {
+    return "wiki_speed";
+  };
+
+  WikiPlayer.prototype.readSpeed = function () {
+    try {
+      var v = Number(localStorage.getItem(this.speedKey()));
+      if (isFinite(v) && v >= 0.5 && v <= 3) return v;
+    } catch (e) { /* egal */ }
+    return 1;
+  };
+
+  /* Rate direkt auf das <audio>-Element anwenden (inkl. Tonhöhe halten). */
+  WikiPlayer.prototype.applySpeed = function (rate) {
+    var a = this.audio;
+    var r = Number(rate);
+    if (!isFinite(r) || r <= 0) r = 1;
+    try { a.playbackRate = r; } catch (e) { /* egal */ }
+    try { a.defaultPlaybackRate = r; } catch (e) { /* egal */ }
+    try { if ("preservesPitch" in a) a.preservesPitch = true; } catch (e) { /* egal */ }
+    try { if ("webkitPreservesPitch" in a) a.webkitPreservesPitch = true; } catch (e) { /* egal */ }
+    try { if ("mozPreservesPitch" in a) a.mozPreservesPitch = true; } catch (e) { /* egal */ }
+  };
+
+  WikiPlayer.prototype.setSpeed = function (rate, persist) {
+    var r = Number(rate);
+    if (!isFinite(r) || r <= 0) return;
+    this.speed = r;
+    this.applySpeed(r);
+    this.updateSpeedButton();
+    if (persist !== false) {
+      try { localStorage.setItem(this.speedKey(), String(r)); } catch (e) { /* egal */ }
+    }
+  };
+
+  WikiPlayer.prototype.cycleSpeed = function () {
+    var cur = this.speed;
+    var i = SPEED_STEPS.indexOf(cur);
+    var next = i >= 0 ? SPEED_STEPS[(i + 1) % SPEED_STEPS.length] : 1;
+    this.setSpeed(next, true);
+  };
+
+  WikiPlayer.prototype.updateSpeedButton = function () {
+    var b = this.ui.speed;
+    if (!b) return;
+    var label = String(Math.round(this.speed * 100) / 100) + "×";
+    b.textContent = label;
+    b.setAttribute("aria-label",
+      "Wiedergabegeschwindigkeit " + label + " – tippen zum Ändern");
+    b.classList.toggle("active", this.speed !== 1);
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* Sleep-Timer                                                         */
+  /* ------------------------------------------------------------------ */
+  /* startSleepTimer(minutes, { fadeSeconds }) – minutes darf gebrochen
+   * sein (Tests), das Menü übergibt ganze Minuten. */
+  WikiPlayer.prototype.startSleepTimer = function (minutes, opts) {
+    var m = Number(minutes);
+    if (!isFinite(m) || m <= 0) { this.cancelSleepTimer(); return; }
+    opts = opts || {};
+    var fadeSec = opts.fadeSeconds != null ? Number(opts.fadeSeconds) : 20;
+    if (!isFinite(fadeSec) || fadeSec < 0) fadeSec = 20;
+
+    this.cancelSleepTimer();
+
+    var totalMs = Math.round(m * 60000);
+    var fadeMs = Math.min(totalMs, Math.round(fadeSec * 1000));
+    var self = this;
+    var state = {
+      endAt: Date.now() + totalMs,
+      totalMs: totalMs,
+      fadeMs: fadeMs,
+      fadeId: null,
+      fadeTimeout: null,
+      tickId: null,
+      fading: false,
+    };
+    this._sleep = state;
+
+    // Restzeit-Anzeige alle 10 s aktualisieren.
+    state.tickId = setInterval(function () {
+      if (self._sleep !== state) return;
+      if (Date.now() >= state.endAt) return; // Fade/Pause übernimmt das Ende
+      self.updateSleepButton();
+    }, 10000);
+
+    // Sanftes Ausfaden kurz vor Ende.
+    var untilFade = totalMs - fadeMs;
+    if (untilFade <= 0) {
+      this._startSleepFade(state);
+    } else {
+      state.fadeTimeout = setTimeout(function () {
+        if (self._sleep !== state) return;
+        self._startSleepFade(state);
+      }, untilFade);
+    }
+
+    this.updateSleepButton();
+  };
+
+  WikiPlayer.prototype._startSleepFade = function (state) {
+    var self = this;
+    var a = this.audio;
+    if (this._sleep !== state) return;
+    if (state.fadeId) return;
+    state.fading = true;
+    if (state.tickId) { clearInterval(state.tickId); state.tickId = null; }
+
+    var steps = 8;
+    var startVol = (typeof a.volume === "number" && isFinite(a.volume)) ? a.volume : 1;
+    if (!(startVol > 0)) startVol = 1;
+    var stepMs = state.fadeMs > 0 ? Math.max(50, Math.round(state.fadeMs / steps)) : 50;
+    var i = 0;
+
+    state.fadeId = setInterval(function () {
+      if (self._sleep !== state) return;
+      i += 1;
+      var v = startVol * (1 - i / steps);
+      try { a.volume = Math.max(0, Math.min(1, v)); } catch (e) { /* egal */ }
+      if (i >= steps) {
+        clearInterval(state.fadeId);
+        state.fadeId = null;
+        self._finishSleep(state);
+      }
+    }, stepMs);
+  };
+
+  /* Timer-Ende: pausieren, Lautstärke zurücksetzen, Timer entfernen. */
+  WikiPlayer.prototype._finishSleep = function (state) {
+    if (this._sleep !== state) return;
+    this._clearSleepTimers(state);
+    this._sleep = null;
+    try { this.audio.pause(); } catch (e) { /* egal */ }
+    try { this.audio.volume = 1; } catch (e) { /* egal */ }
+    this.updateSleepButton();
+  };
+
+  WikiPlayer.prototype._clearSleepTimers = function (state) {
+    if (!state) return;
+    if (state.tickId) { clearInterval(state.tickId); state.tickId = null; }
+    if (state.fadeId) { clearInterval(state.fadeId); state.fadeId = null; }
+    if (state.fadeTimeout) { clearTimeout(state.fadeTimeout); state.fadeTimeout = null; }
+  };
+
+  /* Timer beenden/abbrechen: Intervalle stoppen, Lautstärke auf 1. */
+  WikiPlayer.prototype.cancelSleepTimer = function () {
+    var state = this._sleep;
+    this._sleep = null;
+    if (state) this._clearSleepTimers(state);
+    try { this.audio.volume = 1; } catch (e) { /* egal */ }
+    this.updateSleepButton();
+  };
+
+  WikiPlayer.prototype.sleepRemainingMs = function () {
+    if (!this._sleep) return 0;
+    return Math.max(0, this._sleep.endAt - Date.now());
+  };
+
+  WikiPlayer.prototype.updateSleepButton = function () {
+    var b = this.ui.sleep;
+    if (!b) return;
+    if (!this._sleep) {
+      b.textContent = "⏱";
+      b.setAttribute("aria-label", "Sleep-Timer");
+      b.classList.remove("active");
+      if (this.ui.sleepMenu) this.markSleepMenuActive(null);
+      return;
+    }
+    var rest = this.sleepRemainingMs();
+    var mins = Math.max(1, Math.ceil(rest / 60000));
+    b.textContent = "⏱ " + mins + " min";
+    b.setAttribute("aria-label", "Sleep-Timer: noch " + mins + " Minuten – tippen zum Ändern");
+    b.classList.add("active");
+  };
+
+  /* Aktive Option im Menü markieren (grob über die Restzeit). */
+  WikiPlayer.prototype.markSleepMenuActive = function (mins) {
+    var el = this.ui.sleepMenu;
+    if (!el) return;
+    var buttons = el.querySelectorAll("[data-min]");
+    for (var i = 0; i < buttons.length; i++) {
+      var v = Number(buttons[i].dataset.min);
+      var on = mins != null && v > 0 && Math.abs(v - mins) < 0.5;
+      if (on) buttons[i].classList.add("active");
+      else buttons[i].classList.remove("active");
+    }
+  };
+
+  WikiPlayer.prototype.toggleSleepMenu = function () {
+    var el = this.ui.sleepMenu;
+    if (!el) return;
+    if (el.hidden) this.openSleepMenu();
+    else this.closeSleepMenu();
+  };
+
+  WikiPlayer.prototype.openSleepMenu = function () {
+    var el = this.ui.sleepMenu;
+    if (!el) return;
+    this.closeChapters();
+    el.hidden = false;
+    this._sleepMenuOpen = true;
+    if (this.ui.sleep) this.ui.sleep.setAttribute("aria-expanded", "true");
+    if (this._sleep) {
+      this.markSleepMenuActive(this.sleepRemainingMs() / 60000);
+    } else {
+      this.markSleepMenuActive(null);
+    }
+  };
+
+  WikiPlayer.prototype.closeSleepMenu = function () {
+    var el = this.ui.sleepMenu;
+    this._sleepMenuOpen = false;
+    if (!el) return;
+    el.hidden = true;
+    if (this.ui.sleep) this.ui.sleep.setAttribute("aria-expanded", "false");
   };
 
   /* ------------------------------------------------------------------ */
