@@ -297,6 +297,53 @@ def cmd_repair(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_resynth(args: argparse.Namespace) -> int:
+    """Re-synthesise one chapter (all segments of a section_idx) in place."""
+    with pb.PBClient() as client:
+        try:
+            render = client.get("wiki_renders", args.render_id)
+        except pb.PBError as exc:
+            print(f"render {args.render_id}: {exc}", file=sys.stderr)
+            return 2
+
+        try:
+            result = worker.resynth_section(
+                client, render, args.section, dry_run=args.dry_run
+            )
+        except worker.PermanentError as exc:
+            print(f"resynth {args.render_id} section {args.section}: {exc}", file=sys.stderr)
+            return 1
+
+        segments = result["segments"]
+        print(
+            f"render {args.render_id} (voice={render.get('voice')}), "
+            f"section {args.section}: {len(segments)} Segmente"
+        )
+        print(f"{'idx':>4} {'chars':>5} {'alt s':>8} {'ratio':>6} | {'neu s':>8} {'ratio':>6} {'try':>3}")
+        for seg in segments:
+            chars = max(seg["chars"], 1)
+            old = seg["old_duration"]
+            if args.dry_run:
+                print(
+                    f"{seg['idx']:4d} {seg['chars']:5d} {old:8.2f} {old / chars:6.3f} | "
+                    f"{'-':>8} {'-':>6} {'-':>3}"
+                )
+            else:
+                print(
+                    f"{seg['idx']:4d} {seg['chars']:5d} {old:8.2f} {old / chars:6.3f} | "
+                    f"{seg['new_duration']:8.2f} {seg['ratio'] or 0.0:6.3f} "
+                    f"{seg['attempts'] or 0:3d}{'  SUSPECT' if seg['suspect'] else ''}"
+                )
+        if args.dry_run:
+            print(f"dry-run: {len(segments)} Segmente würden neu synthetisiert")
+        else:
+            print(
+                f"fertig: {len(segments)} Segmente in {result['synthesis_sec']}s, "
+                f"render.duration_sec={result['render_duration_sec']}"
+            )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="wiki_audio.cli", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -327,6 +374,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_rep.add_argument("render_id")
     p_rep.add_argument("--dry-run", action="store_true", help="only list suspicious segments")
     p_rep.set_defaults(func=cmd_repair)
+    p_res = sub.add_parser("resynth", help="re-synthesise one chapter (section_idx) in place")
+    p_res.add_argument("render_id")
+    p_res.add_argument("--section", type=int, required=True, help="section_idx of the chapter")
+    p_res.add_argument("--dry-run", action="store_true", help="only list the segments")
+    p_res.set_defaults(func=cmd_resynth)
     return parser
 
 

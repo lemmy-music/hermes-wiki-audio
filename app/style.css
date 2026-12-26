@@ -564,11 +564,18 @@ label { display: block; font-size: 12px; color: var(--muted); margin: 0 0 4px; }
   padding-top: 6px;
 }
 .pl-chapters[hidden] { display: none; }
+.ch-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
 .ch-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
   width: 100%;
   text-align: left;
   background: transparent;
@@ -582,6 +589,30 @@ label { display: block; font-size: 12px; color: var(--muted); margin: 0 0 4px; }
 .ch-item.active { background: #1b2b44; border-color: #2d5ba8; }
 .ch-head { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ch-meta { font-size: 11px; color: var(--muted); white-space: nowrap; flex: 0 0 auto; }
+/* dezenter „Kapitel neu erzeugen“-Knopf: klein, gedämpft, 34px Tap-Fläche */
+.ch-regen {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 44px; /* Zeilenhöhe: bequeme Tap-Fläche, sichtbar bleibt nur das ↻ */
+  min-height: 34px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  color: var(--muted);
+  opacity: 0.55;
+  font-size: 15px;
+  line-height: 1;
+  -webkit-tap-highlight-color: transparent;
+}
+.ch-regen:hover { background: #1e2634; opacity: 0.9; }
+.ch-regen:active { background: #1e2634; opacity: 1; }
+.ch-regen:focus-visible { outline: 2px solid #2d5ba8; outline-offset: -2px; opacity: 1; }
+.ch-regen:disabled,
+.ch-regen[disabled] { opacity: 0.9; cursor: default; }
 
 #plAudio { display: none; }
 

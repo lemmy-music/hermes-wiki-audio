@@ -35,6 +35,10 @@ Kein Bundler, kein Server-Rewrite nötig (Hash-Routing: `#/`, `#/a/<lang>/<title
    (`<pbUrl>/api/files/wiki_segments/<segment_id>/<datei>.mp3`). Bei `ended` wird das nächste Segment geladen.
    Kapitel = Gruppierung nach `section_idx` (Überschrift = `heading`), Position in `localStorage`
    (`wiki_audio_pos_<render_id>`) mit „Weiterhören“-Hinweis. Media Session API wird gesetzt, wenn vorhanden.
+   Jede Kapitelzeile hat rechts einen dezenten ↻-Knopf (`title="Kapitel neu erzeugen"`): Bestätigung →
+   POST `wiki_rerenders` (`render`, `section_idx`, `status="queued"`, der Klick löst keinen Kapitelsprung aus) →
+   Polling alle 3 s (max. 5 min); bei `done` werden die Segmente neu geladen (neue Dateinamen) und das
+   laufende Segment ab gleicher Position weitergespielt, bei `failed` erscheint `error` in der Statuszeile.
 
 ## Konfiguration
 

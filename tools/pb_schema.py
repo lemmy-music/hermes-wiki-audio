@@ -156,7 +156,30 @@ segments = upsert({
     "listRule": "", "viewRule": "", "createRule": None, "updateRule": None, "deleteRule": None,
 })
 
-out = {"wiki_articles": articles["id"], "wiki_renders": renders["id"], "wiki_segments": segments["id"]}
+# Per-chapter re-synthesis requests (in-place: texts, idx and section_idx stay).
+# section_idx is deliberately NOT "required": PocketBase treats the number 0 as
+# blank, and the intro section (idx 0) must be re-renderable as well.
+rerenders = upsert({
+    "name": "wiki_rerenders",
+    "fields": [
+        relation("render", renders["id"], required=True),
+        number("section_idx"),
+        select("status", ["queued", "running", "done", "failed"], required=True),
+        text("error", max_=1000),
+        autodate("created"),
+        autodate("updated", on_update=True),
+    ],
+    "indexes": [
+        "CREATE INDEX `idx_wiki_rerenders_queue` ON `wiki_rerenders` (`status`, `created`)",
+        "CREATE INDEX `idx_wiki_rerenders_section` ON `wiki_rerenders` (`render`, `section_idx`, `status`)",
+    ],
+    # The app may list (poll), view and create requests; status/error are
+    # worker-only (updateRule None), deleting is admin-only.
+    "listRule": "", "viewRule": "", "createRule": "", "updateRule": None, "deleteRule": None,
+})
+
+out = {"wiki_articles": articles["id"], "wiki_renders": renders["id"],
+       "wiki_segments": segments["id"], "wiki_rerenders": rerenders["id"]}
 pathlib.Path("/root/wiki-audio/schema").mkdir(exist_ok=True)
 pathlib.Path("/root/wiki-audio/schema/collections.json").write_text(json.dumps(out, indent=1))
 print(json.dumps(out))

@@ -208,6 +208,37 @@
     return pbRequest("/api/collections/wiki_renders/records/" + encodeURIComponent(id), {});
   }
 
+  /* ---------------- Kapitel neu erzeugen (wiki_rerenders) ---------------- */
+  function createRerender(renderId, sectionIdx) {
+    return pbCreate("wiki_rerenders", {
+      render: renderId,
+      section_idx: Number(sectionIdx) || 0,
+      status: "queued",
+    });
+  }
+
+  function listPendingRerenders(renderId) {
+    return pbList("wiki_rerenders", {
+      filter: 'render="' + renderId + '" && (status="queued" || status="running")',
+      sort: "created",
+      perPage: 50,
+    }).then(function (j) { return j.items || []; });
+  }
+
+  function findPendingRerender(renderId, sectionIdx) {
+    return listPendingRerenders(renderId).then(function (items) {
+      var n = Number(sectionIdx) || 0;
+      for (var i = 0; i < items.length; i++) {
+        if (Number(items[i].section_idx) === n) return items[i];
+      }
+      return null;
+    });
+  }
+
+  function rerenderById(id) {
+    return pbRequest("/api/collections/wiki_rerenders/records/" + encodeURIComponent(id), {});
+  }
+
   function listSegments(renderId) {
     return pbList("wiki_segments", {
       filter: 'render="' + renderId + '"',
@@ -344,6 +375,10 @@
     findRevZero: findRevZero,
     createRender: createRender,
     renderById: renderById,
+    createRerender: createRerender,
+    listPendingRerenders: listPendingRerenders,
+    findPendingRerender: findPendingRerender,
+    rerenderById: rerenderById,
     listSegments: listSegments,
     wikiResolve: wikiResolve,
     wikiContent: wikiContent,

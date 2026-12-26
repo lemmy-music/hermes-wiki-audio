@@ -55,6 +55,7 @@
     player: null,
     pollTimer: null,
     pollErrorShown: false,
+    rerenderWatches: {},
     listTimer: null,
     listHTML: "",
     panelOpen: true,
@@ -645,6 +646,7 @@
         if (token !== state.token) return;
         A.showError("Segmente: " + e.message);
       }
+      resumeRerenders(r.id);
       renderPanelReady(info, token, r);
       return;
     }
@@ -659,6 +661,7 @@
     }
     /* Panel-Text auffrischen, falls inzwischen Segmente eingetroffen sind */
     renderPanelProgress(info, token, state.render || r);
+    resumeRerenders(r.id);
     startPolling(info, token);
   }
 
@@ -677,6 +680,127 @@
       p.setSegments(segs);
     }
     state.segments = segs;
+  }
+
+  /* ================================================================== */
+  /* Kapitel neu erzeugen (wiki_rerenders)                               */
+  /* ================================================================== */
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+  /* Vom Player aufgerufen, wenn ein ↻-Knopf getippt wurde. */
+  function requestResynth(sectionIdx, chapter) {
+    var p = state.player;
+    var render = state.render;
+    if (!p || !render || p.renderId !== render.id) return Promise.resolve(false);
+    var heading = (chapter && chapter.heading) || ("Kapitel " + (Number(sectionIdx) + 1));
+    if (!window.confirm("Kapitel „" + heading + "“ neu erzeugen?")) return Promise.resolve(false);
+    var token = state.token;
+    var renderId = render.id;
+    p.setResynthing(sectionIdx, true);
+    A.showInfo("Kapitel „" + heading + "“ wird neu erzeugt …");
+    return (async function () {
+      var task = null;
+      try {
+        /* Läuft schon eine Anfrage für dieses Kapitel: wiederverwenden statt
+         * doppelt anlegen (der Worker arbeitet strikt nacheinander). */
+        task = await A.findPendingRerender(renderId, sectionIdx);
+        if (!task) task = await A.createRerender(renderId, sectionIdx);
+      } catch (e) {
+        clearResynthing(renderId, sectionIdx);
+        A.showError("Kapitel neu erzeugen: " + e.message);
+        return false;
+      }
+      watchRerender(renderId, sectionIdx, task, token);
+      return true;
+    })();
+  }
+
+  function clearResynthing(renderId, sectionIdx) {
+    if (state.player && state.player.renderId === renderId) {
+      state.player.setResynthing(sectionIdx, false);
+    }
+  }
+
+  /* Status der Anfrage verfolgen (alle 3 s, max. 5 min). */
+  function watchRerender(renderId, sectionIdx, task, token) {
+    if (!task || !task.id) return;
+    if (state.rerenderWatches[task.id]) return;
+    state.rerenderWatches[task.id] = true;
+    (async function () {
+      var deadline = Date.now() + 5 * 60 * 1000;
+      var errors = 0;
+      try {
+        while (Date.now() < deadline) {
+          await sleep(3000);
+          if (token !== state.token) return;
+          var rec;
+          try {
+            rec = await A.rerenderById(task.id);
+            errors = 0;
+          } catch (e) {
+            if (++errors >= 3) throw e;
+            continue;
+          }
+          if (rec.status === "done") {
+            await rerenderDone(renderId, sectionIdx, rec);
+            return;
+          }
+          if (rec.status === "failed") {
+            rerenderFailed(renderId, sectionIdx, rec);
+            return;
+          }
+        }
+        rerenderFailed(renderId, sectionIdx,
+          { error: "Zeitüberschreitung (5 min) – bitte später erneut versuchen" });
+      } catch (e) {
+        if (token === state.token) {
+          clearResynthing(renderId, sectionIdx);
+          A.showError("Kapitel neu erzeugen: " + e.message);
+        }
+      } finally {
+        delete state.rerenderWatches[task.id];
+      }
+    })();
+  }
+
+  async function rerenderDone(renderId, sectionIdx, rec) {
+    try {
+      /* Dateinamen/URLs der Segmente haben sich geändert -> neu laden. */
+      var segs = await A.listSegments(renderId);
+      if (segs.length && state.player && state.player.renderId === renderId) {
+        state.player.refreshSegments(segs);
+        state.segments = segs;
+      }
+    } catch (e) {
+      A.showError("Segmente neu laden: " + e.message);
+    }
+    clearResynthing(renderId, sectionIdx);
+    A.showInfo("Kapitel neu erzeugt – Audio neu geladen");
+  }
+
+  function rerenderFailed(renderId, sectionIdx, rec) {
+    clearResynthing(renderId, sectionIdx);
+    var msg = (rec && rec.error) ? rec.error : "unbekannter Fehler";
+    A.showError("Kapitel neu erzeugen fehlgeschlagen: " + msg);
+  }
+
+  /* Beim Öffnen eines Artikels: laufende Anfragen (queued/running) anzeigen
+   * und weiter verfolgen. */
+  async function resumeRerenders(renderId) {
+    var p = state.player;
+    if (!p || p.renderId !== renderId) return;
+    var token = state.token;
+    try {
+      var items = await A.listPendingRerenders(renderId);
+      if (token !== state.token) return;
+      for (var i = 0; i < items.length; i++) {
+        var t = items[i];
+        var si = Number(t.section_idx) || 0;
+        if (!state.player || state.player.renderId !== renderId) return;
+        if (!state.player.resynthing[String(si)]) state.player.setResynthing(si, true);
+        watchRerender(renderId, si, t, token);
+      }
+    } catch (e) { /* Komfort-Feature – Fehler hier nicht eskalieren */ }
   }
 
   function startPolling(info, token) {
@@ -942,6 +1066,7 @@
         restart: $("plRestart"),
       },
       onError: function (msg) { A.showError(msg); },
+      onResynth: requestResynth,
     });
     /* Player-Instanz global zugänglich machen (z. B. für Timer-API in
      * Tests/Konsole: WikiPlayer.startSleepTimer(...)). Der Konstruktor

@@ -267,6 +267,181 @@ def _safe_update(client: pb.PBClient, render_id: str, data: dict) -> None:
 
 
 # --------------------------------------------------------------------------- #
+# per-chapter re-synthesis (wiki_rerenders)
+# --------------------------------------------------------------------------- #
+def list_all_segments(client: pb.PBClient, filter: str, sort: str = "idx") -> list[dict]:
+    """Every segment matching ``filter`` (paginated, 500 per page)."""
+    segments: list[dict] = []
+    page = 1
+    while True:
+        items = client.list("wiki_segments", filter=filter, sort=sort, per_page=500, page=page)
+        segments.extend(items)
+        if len(items) < 500:
+            return segments
+        page += 1
+
+
+def section_segments(client: pb.PBClient, render_id: str, section_idx: int) -> list[dict]:
+    """Segments of one chapter (section_idx), ordered by idx."""
+    return list_all_segments(
+        client,
+        f'render="{pb.quote_filter_value(render_id)}" && section_idx={int(section_idx)}',
+    )
+
+
+def render_duration_sum(client: pb.PBClient, render_id: str) -> float:
+    segments = list_all_segments(
+        client, f'render="{pb.quote_filter_value(render_id)}"'
+    )
+    return sum(float(seg.get("duration_sec") or 0.0) for seg in segments)
+
+
+def resynth_section(
+    client: pb.PBClient,
+    render: dict,
+    section_idx: int,
+    *,
+    dry_run: bool = False,
+) -> dict:
+    """Re-synthesise every segment of one chapter in place.
+
+    Texts, ``idx``, ``section_idx``, ``heading`` and ``text_hash`` stay
+    untouched; only the audio file and the metrics are replaced.  After all
+    segments succeeded the render's ``duration_sec`` is recomputed from the
+    sum of all its segments.
+
+    Raises ``PermanentError`` when the voice preset is unknown or the chapter
+    has no segments, and re-raises TTS errors (already updated segments stay).
+    """
+    rid = render["id"]
+    voice_name = render.get("voice") or config.DEFAULT_VOICE
+    preset = config.PRESETS.get(voice_name)
+    if not preset:
+        raise PermanentError(f"unknown voice: {voice_name}")
+
+    article = render.get("article")
+    if isinstance(article, str):
+        article = client.get("wiki_articles", article)
+    lang = (article or {}).get("lang") or "de"
+
+    segments = section_segments(client, rid, section_idx)
+    if not segments:
+        raise PermanentError(f"no segments for section {section_idx}")
+
+    log.info(
+        "rerender %s section %d: %d segments (voice=%s, lang=%s)",
+        rid, section_idx, len(segments), voice_name, lang,
+    )
+    started = time.time()
+    results: list[dict] = []
+    for seg in segments:
+        idx = int(seg.get("idx") or 0)
+        chars = len(seg.get("text") or "")
+        old_duration = float(seg.get("duration_sec") or 0.0)
+        entry = {
+            "idx": idx,
+            "chars": chars,
+            "old_duration": old_duration,
+            "new_duration": None,
+            "ratio": None,
+            "attempts": None,
+            "suspect": False,
+        }
+        if dry_run:
+            results.append(entry)
+            continue
+
+        seg_started = time.time()
+        synth = tts.synthesize_guarded(
+            model=preset["model"],
+            voice=preset.get("voice"),
+            text=seg["text"],
+            lang=lang,
+            idx=idx,
+        )
+        fields = {
+            "duration_sec": round(synth.duration, 3),
+            "chars": chars,
+            "suspect": synth.suspect,
+            "synth_attempts": synth.attempts,
+        }
+        client.upload(
+            "wiki_segments", seg["id"], "audio", f"{idx:03d}.mp3",
+            synth.audio, "audio/mpeg", data=fields,
+        )
+        entry.update(
+            new_duration=synth.duration,
+            ratio=synth.ratio,
+            attempts=synth.attempts,
+            suspect=bool(synth.suspect),
+        )
+        results.append(entry)
+        log.info(
+            "rerender %s section %d: segment %d (%d chars) %.1fs -> %.1fs audio "
+            "(ratio %.3f, %d attempt(s)%s) in %.1fs",
+            rid, section_idx, idx, chars, old_duration, synth.duration, synth.ratio,
+            synth.attempts, ", SUSPECT" if synth.suspect else "", time.time() - seg_started,
+        )
+
+    total = None
+    if not dry_run:
+        total = render_duration_sum(client, rid)
+        client.update(
+            "wiki_renders",
+            rid,
+            {"duration_sec": round(total, 1), "error": ""},
+        )
+        log.info(
+            "rerender %s section %d done: %d segments, render duration %.1fs in %.1fs",
+            rid, section_idx, len(results), total, time.time() - started,
+        )
+    return {
+        "render_id": rid,
+        "section_idx": section_idx,
+        "segments": results,
+        "render_duration_sec": round(total, 1) if total is not None else None,
+        "synthesis_sec": round(time.time() - started, 1),
+    }
+
+
+def _safe_rerender_update(client: pb.PBClient, task_id: str, data: dict) -> None:
+    try:
+        client.update("wiki_rerenders", task_id, data)
+    except pb.PBError as exc:
+        log.error("could not update wiki_rerenders %s: %s", task_id, exc)
+
+
+def handle_rerender(client: pb.PBClient, task: dict) -> None:
+    """Run one queued wiki_rerenders request (queued -> running -> done/failed)."""
+    tid = task["id"]
+    section_idx = int(task.get("section_idx") or 0)
+    _safe_rerender_update(client, tid, {"status": "running", "error": ""})
+    try:
+        render = client.get("wiki_renders", task["render"])
+        resynth_section(client, render, section_idx)
+    except PermanentError as exc:
+        log.error("rerender %s (render %s, section %d) failed: %s",
+                  tid, task.get("render"), section_idx, exc)
+        _safe_rerender_update(client, tid, {"status": "failed", "error": str(exc)[:500]})
+    except Exception as exc:  # noqa: BLE001 - worker must never die on one job
+        log.exception("rerender %s (render %s, section %d) failed",
+                      tid, task.get("render"), section_idx)
+        _safe_rerender_update(
+            client, tid, {"status": "failed", "error": f"{type(exc).__name__}: {exc}"[:1000]}
+        )
+    else:
+        _safe_rerender_update(client, tid, {"status": "done", "error": ""})
+
+
+def poll_rerenders(client: pb.PBClient, limit: int = 3) -> int:
+    """Process queued wiki_rerenders requests; returns the number handled."""
+    tasks = client.list("wiki_rerenders", filter='status="queued"', sort="created", per_page=limit)
+    for task in tasks:
+        handle_rerender(client, task)
+    return len(tasks)
+
+
+# --------------------------------------------------------------------------- #
 # main loop
 # --------------------------------------------------------------------------- #
 def run(client: pb.PBClient, *, once: bool = False, limit: int = 3) -> int:
@@ -290,16 +465,32 @@ def run(client: pb.PBClient, *, once: bool = False, limit: int = 3) -> int:
             time.sleep(max(config.POLL_INTERVAL, 1.0))
             continue
 
-        if not jobs:
+        if jobs:
+            for job in jobs:
+                handle_job(client, job)
+                processed += 1
+
+        # Per-chapter re-syntheses piggyback on the same poll loop.  They are
+        # short and must feel immediate, so they are handled after the big
+        # renders in every iteration (and also while the render queue is idle).
+        tasks: list[dict] = []
+        try:
+            tasks = client.list(
+                "wiki_rerenders", filter='status="queued"', sort="created", per_page=limit
+            )
+        except Exception:  # noqa: BLE001 - keep polling through PB hiccups
+            log.exception("polling wiki_rerenders failed")
+            if once:
+                raise
+        for task in tasks:
+            handle_rerender(client, task)
+            processed += 1
+
+        if not jobs and not tasks:
             log.info("queue empty (%d jobs processed)", processed)
             if once:
                 return processed
             time.sleep(max(config.POLL_INTERVAL, 0.1))
-            continue
-
-        for job in jobs:
-            handle_job(client, job)
-            processed += 1
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -14,8 +14,8 @@ in PocketBase ab.
 | `wiki_audio/clean.py` | `normalize()` für TTS: Fußnoten, IPA, Abkürzungen, Einheiten, Jahreszahlen, Gedankenstriche |
 | `wiki_audio/chunking.py` | Sätze bündeln zu Chunks ≤ 700 Zeichen, nie mitten im Satz; datums-/abkürzungssicher (`am 5. Januar 1946`, `3.5`, `z. B.`) |
 | `wiki_audio/tts.py` | `synthesize()` gegen LocalAI (`/v1/audio/speech`), `probe_duration()` via ffprobe, `is_suspicious()`/`synthesize_guarded()` (Derail-Guard) |
-| `wiki_audio/worker.py` | Poll-Loop: Jobs leasen, Rendern, Resume-fähig, Fehler → `queued`/`failed` |
-| `wiki_audio/cli.py` | `sections`, `render`, `enqueue`, `repair` |
+| `wiki_audio/worker.py` | Poll-Loop: Jobs leasen, Rendern, Resume-fähig, Fehler → `queued`/`failed`; zusätzlich `wiki_rerenders` (Kapitel in-place neu synthetisieren) |
+| `wiki_audio/cli.py` | `sections`, `render`, `enqueue`, `repair`, `resynth` |
 
 ## Setup
 
@@ -54,6 +54,9 @@ Umgebungsvariablen überschreiben die Datei. Optionale Zusatz-Knöpfe:
 
 # Verdächtige Segmente eines Renders in-place neu synthetisieren
 .venv/bin/python -m wiki_audio.cli repair or55mq3zsl5ujh9 [--dry-run]
+
+# Ein einzelnes Kapitel (alle Segmente mit section_idx) in-place neu erzeugen
+.venv/bin/python -m wiki_audio.cli resynth jyytj1hq0jydl1i --section 3 [--dry-run]
 ```
 
 LocalAI ist CPU-only und darf **nicht** parallel angefragt werden – der Worker
@@ -78,6 +81,17 @@ Resume-Pfad überspringt `suspect`-Segmente nicht, sondern synthetisiert sie neu
 `cli repair <render_id>` findet solche Segmente (Flag oder Ratio), erzeugt sie
 mit der Voice des Renders neu und aktualisiert Render-Summe/`segment_count`;
 ein zweiter Lauf meldet „nichts zu tun“.
+
+Kapitel-Resynth: Die App legt pro Kapitel eine Zeile in `wiki_rerenders`
+(`render`, `section_idx`, `status=queued`) an; die App darf nur lesen/anlegen
+(`updateRule`/`deleteRule` = Admin). Der Worker nimmt queued Zeilen im selben
+Poll-Loop wie die Renders (`queued` → `running` → `done`/`failed` + `error`),
+synthetisiert die vorhandenen Segmente des Kapitels mit der Voice des Renders
+neu (Text, `idx`, `section_idx`, `heading`, `text_hash` bleiben unverändert,
+nur Audiodatei + Metriken werden ersetzt) und setzt danach
+`wiki_renders.duration_sec` auf die Summe aller Segmente. Bei einem TTS-Fehler
+bleibt der Rest des Kapitels unangetastet, die Anfrage geht auf `failed`.
+`section_idx` ist wie `idx` nicht `required` (section 0 = Einleitung).
 
 Schema-Hinweis: PocketBase behandelt die Zahl `0` als „leer“, deshalb dürfen
 `wiki_segments.idx`/`section_idx` **nicht** `required` sein – sonst lässt sich

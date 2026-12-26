@@ -24,6 +24,8 @@
     this.speed = 1;
     this._sleep = null;
     this._pop = null; /* "speed" | "sleep" – höchstens ein Popover offen */
+    this.onResynth = opts.onResynth || null;
+    this.resynthing = {}; /* section_idx -> true, solange eine Anfrage läuft */
     this._bind();
     this.setSpeed(this.readSpeed(), false);
   }
@@ -189,6 +191,14 @@
     });
     ui.chaptersBtn.addEventListener("click", function () { self.toggleChapters(); });
     ui.chapters.addEventListener("click", function (ev) {
+      /* Der ↻-Knopf sitzt neben dem Kapitel-Button und darf nicht springen. */
+      var regen = ev.target.closest ? ev.target.closest("[data-regen]") : null;
+      if (regen) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        self.requestResynth(Number(regen.dataset.regen));
+        return;
+      }
       var btn = ev.target.closest ? ev.target.closest("[data-start]") : null;
       if (!btn) return;
       self.jumpToChapter(Number(btn.dataset.start));
@@ -239,6 +249,7 @@
     } catch (e) { /* egal */ }
     this.segments = [];
     this.chapters = [];
+    this.resynthing = {};
     this.idx = 0;
     this.loadedId = null;
     this.pendingSeek = null;
@@ -894,13 +905,72 @@
     var el = this.ui.chapters;
     if (!el) return;
     var cur = this.currentChapter();
+    var self = this;
+    var scroll = el.scrollTop;
     el.innerHTML = this.chapters.map(function (c) {
       var active = cur && cur.key === c.key;
-      return '<button type="button" class="ch-item' + (active ? " active" : "") + '" data-start="' + c.start + '">' +
+      var busy = !!self.resynthing[String(c.key)];
+      return '<div class="ch-row">' +
+        '<button type="button" class="ch-item' + (active ? " active" : "") + '" data-start="' + c.start + '">' +
         '<span class="ch-head">' + escHtml(c.heading) + "</span>" +
-        '<span class="ch-meta">' + fmtSec(c.dur) + " · " + c.count + " Seg.</span></button>";
+        '<span class="ch-meta">' + fmtSec(c.dur) + " · " + c.count + " Seg.</span></button>" +
+        '<button type="button" class="ch-regen' + (busy ? " busy" : "") + '" data-regen="' + escHtml(c.key) + '"' +
+        (busy ? " disabled" : "") +
+        ' title="Kapitel neu erzeugen" aria-label="Kapitel „' + escHtml(c.heading) + '“ neu erzeugen">' +
+        (busy ? "…" : "↻") + "</button></div>";
     }).join("");
+    el.scrollTop = scroll;
     this.updateChapterHighlight();
+  };
+
+  /* Kapitel neu erzeugen: die Anfrage selbst (Bestätigung, POST, Polling)
+   * erledigt der Callback onResynth der App; der Player merkt sich nur,
+   * welche Kapitel gerade in Arbeit sind. */
+  WikiPlayer.prototype.requestResynth = function (sectionIdx) {
+    var key = String(sectionIdx);
+    if (this.resynthing[key]) return;
+    if (typeof this.onResynth !== "function") return;
+    var chapter = null;
+    for (var i = 0; i < this.chapters.length; i++) {
+      if (String(this.chapters[i].key) === key) { chapter = this.chapters[i]; break; }
+    }
+    this.onResynth(Number(sectionIdx), chapter);
+  };
+
+  WikiPlayer.prototype.setResynthing = function (sectionIdx, on) {
+    var key = String(sectionIdx);
+    if (on) this.resynthing[key] = true;
+    else delete this.resynthing[key];
+    this.renderChapters();
+  };
+
+  /* Segmente nach einer Neu-Synthese übernehmen (Dateinamen/URLs haben sich
+   * geändert). Läuft das aktuelle Segment noch auf einer alten URL, wird es
+   * an derselben Position neu geladen; die Wiedergabe läuft weiter. */
+  WikiPlayer.prototype.refreshSegments = function (segs) {
+    if (!segs || !segs.length) return;
+    var old = this.segments;
+    var oldUrl = (old[this.idx] && old[this.idx].url) || "";
+    var oldId = (old[this.idx] && old[this.idx].id) || null;
+    var pos = this.audio.currentTime || 0;
+    var playing = !this.audio.paused;
+    this.segments = segs;
+    this.totalCache = segs.reduce(function (sum, s) { return sum + (s.duration || 0); }, 0);
+    if (this.idx >= segs.length) this.idx = segs.length - 1;
+    this.buildChapters();
+    var cur = this.segments[this.idx];
+    if (cur && cur.id !== oldId) {
+      /* Segmentanzahl/Reihenfolge verschoben: gleicher Index, neue Datei. */
+      oldUrl = "";
+    }
+    if (cur && cur.url !== oldUrl && this.loadedId === oldId) {
+      var maxDur = cur.duration || 0;
+      if (maxDur > 0 && pos > maxDur - 0.3) pos = 0;
+      this.pendingSeek = pos;
+      this.loadSegment(this.idx, false, true);
+      if (playing) this.play();
+    }
+    this.updateUI();
   };
 
   WikiPlayer.prototype.updateChapterHighlight = function () {
